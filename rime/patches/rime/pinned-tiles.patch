@@ -24,6 +24,21 @@
        (min_rows > 1 ? PinnedTabContainerView::kTabPadding : 0) +
        PinnedTabContainerView().GetInsets().height();
    return gfx::Size(GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth),
+@@ -98,9 +101,13 @@
+     row_width = size_bounds.width().value() - insets.width();
+ 
+     // When we are in collapsed state, only one child should be shown per row.
+-    // During collapse animation and other cases, fit as many as possible.
++    // The expanded sidebar has a fixed grid of tiles. During collapse
++    // animation and other cases, fit as many as possible.
+     if (collapse_state == tabs::VerticalTabStripCollapseState::kCollapsed) {
+       slots_per_row = 1;
++    } else if (collapse_state ==
++               tabs::VerticalTabStripCollapseState::kExpanded) {
++      slots_per_row = rime::kPinnedTileColumns;
+     } else {
+       const int max_slots_per_row = std::max(
+           1, (*row_width - slot_width) /
 --- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
 @@ -30,10 +30,6 @@
@@ -106,28 +121,7 @@
  #include "chrome/browser/themes/theme_properties.h"
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/views/frame/browser_frame_view.h"
-@@ -170,6 +171,20 @@
-   }
-   PaintTabOutline(canvas, fill_path, scale, selection_state,
-                   delegate_->GetView()->GetColorProvider());
-+  // A hairline inside each pinned tile on the translucent frame. The path is
-+  // clipped, so a double-width stroke leaves one pixel inside it.
-+  if (delegate_->IsPinned() && !delegate_->IsSplit() &&
-+      helium::ShouldUseNativeFrameMaterials(
-+          delegate_->GetBrowserWindowInterface())) {
-+    cc::PaintFlags edge;
-+    edge.setAntiAlias(true);
-+    edge.setStyle(cc::PaintFlags::kStroke_Style);
-+    edge.setStrokeWidth(2 * scale);
-+    edge.setColor(rime::GetPinnedTileEdgeColor(
-+        *delegate_->GetView()->GetColorProvider(),
-+        selection_state == TabStyle::TabSelectionState::kActive));
-+    canvas->DrawPath(fill_path, edge);
-+  }
- 
-   if (fill_id.has_value() &&
-       (!helium::ShouldUseNativeFrameMaterials(
-@@ -250,6 +265,9 @@
+@@ -250,6 +251,9 @@
  }
  
  SkScalar VerticalTabStyleViews::GetCornerRadius() const {

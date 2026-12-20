@@ -20,6 +20,10 @@ if (is_win) {
   }
 }
 
+source_set("aside_metrics") {
+  sources = [ "aside_metrics.h" ]
+}
+
 source_set("frame_chip_colors") {
   sources = [
     "frame_chip_colors.cc",
@@ -51,5 +55,53 @@ source_set("copy_url_button") {
     "//components/vector_icons",
     "//ui/base",
     "//url",
+  ]
+}
+
+source_set("sidebar_header_view") {
+  sources = [
+    "sidebar_header_view.cc",
+    "sidebar_header_view.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/base/metadata",
+    "//ui/views",
+  ]
+  deps = [
+    "//chrome/app:command_ids",
+    "//chrome/app:branded_strings",
+    "//chrome/app:generated_resources",
+    "//chrome/browser/ui:browser_commands",
+    "//chrome/browser/ui:layout_constants",
+    "//chrome/browser/ui:ui_features",
+    "//chrome/browser/ui/color:color_headers",
+    "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/views/frame:browser_view_header",
+    "//chrome/browser/ui/views/tabs/vertical",
+    "//chrome/browser/ui/views/toolbar",
+    "//components/vector_icons",
+    "//ui/base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+source_set("page_title_label") {
+  sources = [
+    "page_title_label.cc",
+    "page_title_label.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/prefs",
+    "//content/public/browser",
+    "//ui/base/metadata",
+    "//ui/views",
+  ]
+  deps = [
+    "//chrome/browser/ui/color:color_headers",
+    "//chrome/common:constants",
+    "//ui/color",
+    "//ui/gfx",
   ]
 }
