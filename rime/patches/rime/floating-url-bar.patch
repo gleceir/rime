@@ -1,0 +1,329 @@
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -301,6 +301,7 @@
+     sources = [ "browser_actions.cc" ]
+     public_deps = [ "//base" ]
+     deps = [
++      "//chrome/browser/ui/rime:floating_url_bar",
+       ":browser_actions",
+       ":browser_command_controller",
+       ":browser_commands",
+@@ -679,6 +680,7 @@
+     sources = [ "browser_command_controller.cc" ]
+     public_deps = [ ":browser_command_controller" ]
+     deps = [
++      "//chrome/browser/ui/rime:floating_url_bar",
+       ":accelerator_table",
+       ":browser_actions",
+       ":browser_commands",
+@@ -829,6 +831,7 @@
+     sources = [ "browser_commands.cc" ]
+     public_deps = [ ":browser_commands" ]
+     deps = [
++      "//chrome/browser/ui/rime:floating_url_bar",
+       ":accelerator_utils_headers",
+       ":browser_command_controller",
+       ":browser_init_state",
+@@ -1048,6 +1051,7 @@
+   public = [ "browser_ui_prefs.h" ]
+   sources = [ "browser_ui_prefs.cc" ]
+   deps = [
++    "//chrome/browser/ui/rime:floating_url_bar",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui:layout_constants",
+     "//chrome/browser/ui:ui_features",
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -116,6 +116,7 @@
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
+ #include "chrome/browser/ui/browser_window.h"
++#include "chrome/browser/ui/rime/floating_url_bar.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/bubble_anchor_util.h"
+@@ -1273,7 +1274,9 @@
+                             chrome::ActionInvocationSource::kViewButton
+                         ? NewTabTypes::kNewTabButton
+                         : NewTabTypes::kNewTabCommand;
+-                chrome::NewTab(bwi, new_tab_type);
++                if (!rime::MaybeShowFloatingUrlBarForNewTab(bwi)) {
++                  chrome::NewTab(bwi, new_tab_type);
++                }
+               },
+               bwi))
+           .SetActionId(kActionNewTab)
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -66,6 +66,7 @@
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
+ #include "chrome/browser/ui/browser_window.h"
++#include "chrome/browser/ui/rime/floating_url_bar.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+@@ -801,7 +802,9 @@
+       CloseWindow(browser_);
+       break;
+     case IDC_NEW_TAB: {
+-      NewTab(browser_, NewTabTypes::kNewTabCommand);
++      if (!rime::MaybeShowFloatingUrlBarForNewTab(browser_)) {
++        NewTab(browser_, NewTabTypes::kNewTabCommand);
++      }
+       break;
+     }
+     case IDC_NEW_TAB_TO_RIGHT: {
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -79,6 +79,7 @@
+ #include "chrome/browser/ui/browser_live_tab_context.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window.h"
++#include "chrome/browser/ui/rime/floating_url_bar.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+@@ -2747,6 +2748,11 @@
+ 
+ void FocusLocationBar(BrowserWindowInterface* browser) {
+   base::RecordAction(UserMetricsAction("FocusLocation"));
++  if (BrowserWindow::FromBrowser(browser)->IsActive() &&
++      rime::MaybeShowFloatingUrlBarForFocus(browser)) {
++    ActivateWindowAfterFocusCommand(browser);
++    return;
++  }
+   BrowserWindow::FromBrowser(browser)->SetFocusToLocationBar(true);
+   ActivateWindowAfterFocusCommand(browser);
+ }
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -34,6 +34,7 @@
+ 
+ #if !BUILDFLAG(IS_CHROMEOS)
+ #include "ui/accessibility/accessibility_features.h"
++#include "chrome/browser/ui/rime/floating_url_bar.h"
+ #endif
+ 
+ void RegisterBrowserPrefs(PrefRegistrySimple* registry) {
+@@ -132,6 +133,8 @@
+ 
+   registry->RegisterBooleanPref(prefs::kNewTabNextToActive, false);
+ 
++  rime::RegisterFloatingUrlBarPrefs(registry);
++
+   registry->RegisterBooleanPref(prefs::kTabCyclingMRU, false);
+ 
+   registry->RegisterBooleanPref(prefs::kShiftRightClickContextMenu, true);
+--- a/chrome/browser/ui/omnibox/BUILD.gn
++++ b/chrome/browser/ui/omnibox/BUILD.gn
+@@ -153,6 +153,7 @@
+       "//chrome/app:command_ids",
+       "//chrome/app/vector_icons",
+       "//chrome/browser:global_features",
++      "//chrome/browser/ui/rime:floating_url_bar",
+       "//chrome/browser:intranet_redirect_detector",
+       "//chrome/browser:primitives",
+       "//chrome/browser/extensions/api/omnibox",
+--- a/chrome/browser/ui/omnibox/chrome_omnibox_client.cc
++++ b/chrome/browser/ui/omnibox/chrome_omnibox_client.cc
+@@ -74,6 +74,7 @@
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/omnibox/chrome_omnibox_navigation_observer.h"
+ #include "chrome/browser/ui/omnibox/omnibox_controller.h"
++#include "chrome/browser/ui/rime/floating_url_bar.h"
+ #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+ #include "chrome/browser/ui/omnibox/omnibox_tab_helper.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+@@ -1005,6 +1006,14 @@
+     }
+   }
+ 
++  // The floating bar opened from the New Tab button opens its result in a new
++  // tab, as in Zen.
++  if (disposition == ui::mojom::WindowOpenDisposition::kCurrentTab &&
++      rime::FloatingUrlBar::From(browser_) &&
++      rime::FloatingUrlBar::From(browser_)->IsOpeningNewTab()) {
++    disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
++  }
++
+   // Store the details necessary to open the omnibox match via browser commands.
+   location_bar_->set_navigation_params(LocationBar::NavigationParams(
+       url, disposition, transition, match_selection_timestamp,
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -761,9 +761,14 @@
+ source_set("browser_view") {
+   sources = [
+     "../helium/zen_mode_controller.cc",
++    "../rime/floating_url_bar_controller.cc",
++    "../rime/floating_url_bar_controller.h",
+     "browser_view.cc",
+   ]
+-  public_deps = [ ":browser_view_header" ]
++  public_deps = [
++    ":browser_view_header",
++    "//chrome/browser/ui/rime:floating_url_bar",
++  ]
+   deps = [
+     ":app_menu_button",
+     ":browser_frame_view",
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -213,6 +213,7 @@
+ #include "chrome/browser/ui/views/permissions/chip/permission_dashboard_view.h"
+ #include "chrome/browser/ui/views/profiles/avatar_toolbar_button.h"
+ #include "chrome/browser/ui/views/profiles/profile_menu_coordinator.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/sharing/sharing_dialog_view.h"
+ #include "chrome/browser/ui/views/sharing_hub/screenshot/screenshot_captured_bubble.h"
+ #include "chrome/browser/ui/views/sharing_hub/sharing_hub_bubble_view_impl.h"
+@@ -1227,6 +1228,9 @@
+ }
+ 
+ BrowserView::~BrowserView() {
++  // Puts the location bar back in the toolbar before views go away.
++  floating_url_bar_.reset();
++
+   if (browser_shortcut_service_) {
+     browser_shortcut_service_->RemoveObserver(this);
+     browser_shortcut_service_ = nullptr;
+@@ -5417,6 +5421,11 @@
+         .Then(&OmniboxPopupViewBrowserView::SetBrowserView, this);
+   }
+ 
++  if (!floating_url_bar_) {
++    floating_url_bar_ =
++        std::make_unique<rime::FloatingUrlBarController>(this);
++  }
++
+   auto* const helium_layout_controller =
+       HeliumLayoutStateController::From(browser_);
+   if (helium_layout_controller) {
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -117,6 +117,10 @@
+ class VerticalTabStripStateController;
+ }  // namespace tabs
+ 
++namespace rime {
++class FloatingUrlBarController;
++}  // namespace rime
++
+ namespace ui {
+ class NativeTheme;
+ }  // namespace ui
+@@ -1456,6 +1460,9 @@
+ 
+   ZenModeController zen_mode_{*this};
+ 
++  // Floats the location bar over the page, as in Zen.
++  std::unique_ptr<rime::FloatingUrlBarController> floating_url_bar_;
++
+   mutable base::WeakPtrFactory<BrowserView> weak_ptr_factory_{this};
+ };
+ 
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -387,6 +387,18 @@
+     <message name="IDS_SETTINGS_MINIMAL_LOCATION_BAR" desc="Label for the toggle that enables the minimal URL in the address bar, showing only the site origin.">
+       Minimal URL in the address bar
+     </message>
++    <message name="IDS_SETTINGS_URL_BAR_FLOAT_MODE" desc="Label for the menu that chooses when the address bar floats over the page.">
++      Floating address bar
++    </message>
++    <message name="IDS_SETTINGS_URL_BAR_FLOAT_MODE_WHEN_TYPING" desc="Option in the floating address bar menu: the bar floats when opened with the New Tab button or a keyboard shortcut, but not when clicked.">
++      When opened from New Tab or the keyboard
++    </message>
++    <message name="IDS_SETTINGS_URL_BAR_FLOAT_MODE_ALWAYS" desc="Option in the floating address bar menu: the bar always floats over the page when it is used.">
++      Always
++    </message>
++    <message name="IDS_SETTINGS_URL_BAR_FLOAT_MODE_NORMAL" desc="Option in the floating address bar menu: the bar never floats.">
++      Never
++    </message>
+     <message name="IDS_SETTINGS_SHOW_PROGRESS_BAR" desc="Label for the toggle that shows loading progress in the address bar.">
+       Show loading progress in the address bar
+     </message>
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -240,6 +240,8 @@
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumNativeFrameMaterials] =
+       settings_api::PrefType::kBoolean;
++  // rime::kUrlBarFloatModePref
++  (*s_allowlist)["rime.urlbar.float_mode"] = settings_api::PrefType::kNumber;
+ 
+   // Miscellaneous
+   (*s_allowlist)[::embedder_support::kAlternateErrorPagesEnabled] =
+--- a/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
+@@ -60,6 +60,15 @@
+       pref-key="helium.browser.minimal_location_bar"
+       label="$i18n{minimalLocationBar}">
+   </settings-toggle-button>
++  <div class="cr-row">
++    <div class="flex cr-padded-text" aria-hidden="true">
++      $i18n{urlBarFloatMode}
++    </div>
++    <settings-dropdown-menu id="urlBarFloatMode"
++        label="$i18n{urlBarFloatMode}" pref-key="rime.urlbar.float_mode"
++        .menuOptions="${this.urlBarFloatModeOptions_}">
++    </settings-dropdown-menu>
++  </div>
+   <settings-toggle-button class="hr"
+       pref-key="helium.browser.show_progress_bar"
+       label="$i18n{showProgressBar}">
+--- a/chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
+@@ -3,6 +3,7 @@
+ // the terms of the GPL-3.0 license that can be found in the LICENSE file.
+ 
+ import '../controls/controlled_radio_button.js';
++import '../controls/settings_dropdown_menu.js';
+ import '../controls/settings_radio_group.js';
+ import '../controls/settings_toggle_button.js';
+ import '../settings_page/settings_section.js';
+@@ -10,6 +11,7 @@
+ import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ 
++import type {DropdownMenuOptionList} from '../controls/settings_dropdown_menu.js';
+ import {loadTimeData} from '../i18n_setup.js';
+ 
+ import {getCss} from './appearance_layout_page.css.js';
+@@ -53,6 +55,7 @@
+     return {
+       browserLayoutPref_: {type: Object},
+       browserLayoutOptions_: {type: Array},
++      urlBarFloatModeOptions_: {type: Array},
+       tabStripUnificationEnabled_: {type: Boolean},
+       zenModePref_: {type: Object},
+       zenModeSidebarPinnedPref_: {type: Object},
+@@ -65,6 +68,14 @@
+   protected accessor zenModeSidebarPinnedPref_: PrefObject<boolean>|undefined =
+       undefined;
+ 
++  // This must be kept in sync with the UrlBarFloatMode enum in
++  // chrome/browser/ui/rime/floating_url_bar.h.
++  protected accessor urlBarFloatModeOptions_: DropdownMenuOptionList = [
++    {value: 0, name: loadTimeData.getString('urlBarFloatModeWhenTyping')},
++    {value: 1, name: loadTimeData.getString('urlBarFloatModeAlways')},
++    {value: 2, name: loadTimeData.getString('urlBarFloatModeNormal')},
++  ];
++
+   protected accessor browserLayoutOptions_: BrowserLayoutOption[] = [
+     {
+       value: BrowserLayout.CLASSIC,
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -618,6 +618,10 @@
+       {"centeredLocationBar", IDS_SETTINGS_CENTERED_LOCATION_BAR},
+       {"verticalCollapseShortcut", IDS_SETTINGS_VERTICAL_COLLAPSE_SHORTCUT},
+       {"minimalLocationBar", IDS_SETTINGS_MINIMAL_LOCATION_BAR},
++      {"urlBarFloatMode", IDS_SETTINGS_URL_BAR_FLOAT_MODE},
++      {"urlBarFloatModeWhenTyping", IDS_SETTINGS_URL_BAR_FLOAT_MODE_WHEN_TYPING},
++      {"urlBarFloatModeAlways", IDS_SETTINGS_URL_BAR_FLOAT_MODE_ALWAYS},
++      {"urlBarFloatModeNormal", IDS_SETTINGS_URL_BAR_FLOAT_MODE_NORMAL},
+       {"showProgressBar", IDS_SETTINGS_SHOW_PROGRESS_BAR},
+       {"shiftRightClickContextMenu",
+        IDS_SETTINGS_SHIFT_RIGHT_CLICK_CONTEXT_MENU},

@@ -20,6 +20,9 @@ What Rime changes:
 |---|---|
 | Acrylic window | On Windows 11 22H2 and later, browser windows have an acrylic background behind the sidebar and toolbar, tinted with the theme color. This builds on Helium's "native frame materials" support, which was macOS only. Turn it off with *Settings > Appearance > Translucent window*, or choose Mica or Mica Alt in `chrome://flags/#window-backdrop`. Custom themes with images use Chrome's opaque frame, so they don't get it. |
 | Sidebar by default | New profiles start with Helium's vertical layout. Compact mode is Helium's "zen mode" layout. |
+| Brighter chips | On the acrylic window, the address bar, the selected tab and pinned tabs are translucent white, a step brighter than the material behind them, as in Arc. Pinned tabs keep a faint background so they read as buttons. |
+| Copy link button | A chain button at the right end of the address bar copies the page's URL. It hides while you type. |
+| Floating address bar | As in [Zen](https://docs.zen-browser.app/user-manual/urlbar), the New Tab button and Ctrl+T open the address bar over the current page instead of opening a blank tab; what you pick opens in a new tab. Ctrl+L floats it too. Escape or clicking the page closes it, and text you typed stays for next time. *Settings > Appearance > Layout > Floating address bar* chooses when it floats: when opened from New Tab or the keyboard (the default), always (also when clicked), or never. |
 
 ### Staying up to date with Helium
 

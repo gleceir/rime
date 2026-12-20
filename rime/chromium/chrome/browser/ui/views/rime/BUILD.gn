@@ -19,3 +19,36 @@ if (is_win) {
     libs = [ "dwmapi.lib" ]
   }
 }
+
+source_set("frame_chip_colors") {
+  sources = [
+    "frame_chip_colors.cc",
+    "frame_chip_colors.h",
+  ]
+  public_deps = [ "//skia" ]
+  deps = [
+    "//ui/color",
+    "//ui/gfx",
+    "//ui/gfx/animation",
+  ]
+}
+
+source_set("copy_url_button") {
+  sources = [
+    "copy_url_button.cc",
+    "copy_url_button.h",
+  ]
+  public_deps = [
+    "//ui/base/metadata",
+    "//ui/views",
+  ]
+  deps = [
+    "//base",
+    "//chrome/app:generated_resources",
+    "//chrome/browser/ui:layout_constants",
+    "//chrome/browser/ui/color:color_headers",
+    "//components/vector_icons",
+    "//ui/base",
+    "//url",
+  ]
+}

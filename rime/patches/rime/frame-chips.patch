@@ -1,0 +1,92 @@
+--- a/chrome/browser/ui/views/location_bar/BUILD.gn
++++ b/chrome/browser/ui/views/location_bar/BUILD.gn
+@@ -74,6 +74,8 @@
+     ":icon_label_bubble",
+     ":location_bar",
+     "//chrome/browser:defaults",
++    "//chrome/browser/ui/views/helium:native_frame_materials",
++    "//chrome/browser/ui/views/rime:frame_chip_colors",
+     "//chrome/browser/ui:browser_command_controller",
+     "//chrome/browser/ui:browser_commands",
+     "//chrome/browser/ui:browser_window_header",
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -62,6 +62,8 @@
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/views/rime/frame_chip_colors.h"
+ #include "chrome/browser/ui/views/location_bar/content_setting_image_view.h"
+ #include "chrome/browser/ui/views/location_bar/extension_debugger_warning_view.h"
+ #include "chrome/browser/ui/views/location_bar/location_bar_layout.h"
+@@ -1592,6 +1594,15 @@
+   SkColor normal = color_provider->GetColor(kColorLocationBarBackground);
+   SkColor hovered =
+       color_provider->GetColor(kColorLocationBarBackgroundHovered);
++  // On the translucent frame, sit a step brighter than the material so the
++  // bar is easy to find without hiding the material.
++  if (!is_popup_mode_ && !high_contrast &&
++      helium::ShouldUseNativeFrameMaterials(this)) {
++    normal = rime::GetFrameChipColor(*color_provider,
++                                     rime::FrameChip::kLocationBar);
++    hovered = rime::GetFrameChipColor(*color_provider,
++                                      rime::FrameChip::kLocationBarHovered);
++  }
+ 
+   background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
+   if (is_caret_visible) {
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -108,6 +108,7 @@
+     "//chrome/app/theme:theme_resources",
+     "//chrome/browser/ui/helium:helium_layout_state_controller",
+     "//chrome/browser/ui/views/helium:native_frame_materials",
++    "//chrome/browser/ui/views/rime:frame_chip_colors",
+     "//chrome/browser:primitives",
+     "//chrome/browser/dictation",
+     "//chrome/browser/glic",
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -8,6 +8,7 @@
+ #include <string>
+ 
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/views/rime/frame_chip_colors.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view.h"
+@@ -193,8 +194,9 @@
+     bool hovered) const {
+   if (helium::ShouldUseNativeFrameMaterials(
+           delegate_->GetBrowserWindowInterface())) {
++    // Pinned tabs keep a faint chip so they read as buttons.
+     return selection_state != TabStyle::TabSelectionState::kInactive ||
+-           delegate_->GetHoverAnimationValue() > 0.0;
++           delegate_->IsPinned() || delegate_->GetHoverAnimationValue() > 0.0;
+   }
+ 
+   if (selection_state == TabStyle::TabSelectionState::kActive ||
+@@ -216,15 +218,13 @@
+ SkColor VerticalTabStyleViews::GetCurrentTabBackgroundColor(
+     TabStyle::TabSelectionState selection_state) const {
+   if (helium::ShouldUseNativeFrameMaterials(
+-          delegate_->GetBrowserWindowInterface()) &&
+-      selection_state == TabStyle::TabSelectionState::kInactive) {
+-    const bool active = delegate_->GetView()->GetWidget()
+-                            ? delegate_->GetView()->GetWidget()->ShouldPaintAsActive()
+-                            : true;
+-    const SkColor color = tab_style()->GetTabBackgroundColor(
+-        selection_state, true, active, delegate_->GetView()->GetColorProvider());
+-    return color_utils::AlphaBlend(
+-        color, SK_ColorTRANSPARENT,
++          delegate_->GetBrowserWindowInterface())) {
++    // Translucent chips a step brighter than the material, as in Arc.
++    return rime::GetFrameTabColor(
++        *delegate_->GetView()->GetColorProvider(),
++        selection_state == TabStyle::TabSelectionState::kActive,
++        selection_state == TabStyle::TabSelectionState::kSelected,
++        delegate_->IsPinned(),
+         static_cast<float>(delegate_->GetHoverAnimationValue()));
+   }
+   const bool frame_glass = delegate_->IsGlassFrame();

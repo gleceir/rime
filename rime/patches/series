@@ -1,3 +1,6 @@
 rime/flags.patch
 rime/zen-default-layout.patch
 rime/acrylic-window.patch
+rime/frame-chips.patch
+rime/copy-url-button.patch
+rime/floating-url-bar.patch
