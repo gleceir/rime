@@ -19,9 +19,10 @@ bool SupportsSystemBackdrop();
 // shows until the GPU process draws the window.
 void SetSystemBackdrop(HWND hwnd, bool enabled);
 
-// How opaque the theme tint over the material is. Acrylic already blurs and
-// tints, so it takes a lighter tint than Mica, which is nearly opaque.
-SkAlpha GetBackdropTintAlpha(bool dark_mode);
+// The color painted over the material, from the theme's frame color. Acrylic
+// already blurs and tints, so it takes a lighter tint than Mica, which is
+// nearly opaque.
+SkColor GetBackdropTint(SkColor frame_color);
 
 }  // namespace rime
 

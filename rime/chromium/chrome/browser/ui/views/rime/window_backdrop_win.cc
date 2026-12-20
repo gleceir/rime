@@ -11,6 +11,7 @@
 #include "base/logging.h"
 #include "base/win/windows_version.h"
 #include "chrome/browser/ui/views/rime/window_backdrop_switches.h"
+#include "ui/gfx/color_utils.h"
 
 namespace rime {
 namespace {
@@ -48,11 +49,19 @@ void SetSystemBackdrop(HWND hwnd, bool enabled) {
   }
 }
 
-SkAlpha GetBackdropTintAlpha(bool dark_mode) {
-  if (GetChosenBackdrop() == DWMSBT_TRANSIENTWINDOW) {
-    return dark_mode ? 0x59 : 0x73;
+SkColor GetBackdropTint(SkColor frame_color) {
+  const bool dark = color_utils::IsDark(frame_color);
+  if (GetChosenBackdrop() != DWMSBT_TRANSIENTWINDOW) {
+    return SkColorSetA(frame_color, dark ? 0x33 : 0x40);
   }
-  return dark_mode ? 0x33 : 0x40;
+  if (!dark) {
+    return SkColorSetA(frame_color, 0x73);
+  }
+  // Dark acrylic already greys what is behind the window. A tint close to
+  // black dims it without greying it further, so the colors behind the window
+  // still show, as in Aside: a #181142 wallpaper comes out near #2a2644.
+  return SkColorSetA(
+      color_utils::AlphaBlend(frame_color, SK_ColorBLACK, 0.3f), 0x60);
 }
 
 }  // namespace rime

@@ -17476,6 +17476,27 @@
      case LayoutConstant::kTabStripHeight:
        return GetLayoutConstant(LayoutConstant::kTabHeight) +
               GetLayoutConstant(LayoutConstant::kTabStripPadding);
+@@ -195,8 +198,9 @@
+       return 8;
+     case LayoutConstant::kVerticalTabHeight:
+       // Spacious density matches the height of horizontal tabs.
++      // Rime: 34 DIPs, as in Aside's sidebar.
+       return spacious ? GetLayoutConstant(LayoutConstant::kLocationBarHeight)
+-                      : 30;
++                      : 34;
+     case LayoutConstant::kVerticalTabPinnedHeight:
+       // Pinned tabs are square.
+       return GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth);
+@@ -302,7 +306,8 @@
+       if (spacious) {
+         return touch_ui ? gfx::Insets::VH(4, 0) : gfx::Insets::VH(base, 6);
+       }
+-      return gfx::Insets::VH(base, base * 2);
++      // Rime: a 40 DIP toolbar, as in Aside.
++      return gfx::Insets::VH(base * 2, base * 2);
+     }
+ 
+     case WEBUI_TAB_STRIP_TOOLBAR_INTERIOR_MARGIN:
 --- a/chrome/browser/ui/tabs/tab_style.cc
 +++ b/chrome/browser/ui/tabs/tab_style.cc
 @@ -68,7 +68,8 @@
@@ -18333,6 +18354,87 @@
 +}
 +
 +}  // namespace tabs
+--- a/chrome/browser/ui/views/bookmarks/BUILD.gn
++++ b/chrome/browser/ui/views/bookmarks/BUILD.gn
+@@ -92,6 +92,7 @@
+     ":bookmarks",
+     "//chrome/app:command_ids",
+     "//chrome/app/vector_icons",
++    "//chrome/browser/ui/views/rime:aside_icons",
+     "//chrome/browser:browser_features",
+     "//chrome/browser/bookmarks",
+     "//chrome/browser/commerce",
+--- a/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc
++++ b/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/ui/tabs/contents_observing_tab_feature.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/location_bar/content_setting_image_view.h"
++#include "chrome/browser/ui/views/rime/aside_icons.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "chrome/grit/browser_resources.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -122,13 +123,9 @@
+ 
+   page_action_controller_->OverrideImage(
+       kActionBookmarkThisTab,
+-      ui::ImageModel::FromVectorIcon(
+-          starred ? features::IsRoundedIconsEnabled()
+-                        ? omnibox::kStarFilledIcon
+-                        : omnibox::kStarActiveChromeRefreshOldIcon
+-          : features::IsRoundedIconsEnabled()
+-              ? omnibox::kStarIcon
+-              : omnibox::kStarChromeRefreshOldIcon),
++      // Rime: Aside's Segoe Fluent Icons star.
++      ui::ImageModel::FromVectorIcon(starred ? rime::kStarFilledIcon
++                                             : rime::kStarIcon),
+       starred ? page_actions::PageActionColorSource::kCascadingAccent
+               : page_actions::PageActionColorSource::kForeground,
+       should_animate && features::IsToolbarGlowUpEnabled()
+--- a/chrome/browser/ui/views/extensions/BUILD.gn
++++ b/chrome/browser/ui/views/extensions/BUILD.gn
+@@ -830,6 +830,7 @@
+     "//base",
+     "//chrome/app:generated_resources",
+     "//chrome/browser/ui:browser_element_identifiers",
++    "//chrome/browser/ui/views/rime:aside_icons",
+     "//chrome/browser/ui:layout_constants",
+     "//chrome/browser/ui:view_ids",
+     "//chrome/browser/ui/browser_window",
+--- a/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
++++ b/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/ui/views/extensions/extensions_request_access_button.h"
+ #include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
+ #include "chrome/browser/ui/views/frame/toolbar_button_provider.h"
++#include "chrome/browser/ui/views/rime/aside_icons.h"
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "extensions/common/extension_features.h"
+@@ -45,8 +46,8 @@
+   button_controller()->set_notify_action(
+       views::ButtonController::NotifyAction::kOnPress);
+ 
+-  SetVectorIcon(ExtensionsToolbarViewModel::GetToolbarButtonIcon(
+-      ExtensionsToolbarViewModel::ExtensionsToolbarButtonState::kDefault));
++  // Rime: Aside's Segoe Fluent Icons puzzle piece.
++  SetVectorIcon(rime::kExtensionsIcon);
+ 
+   GetViewAccessibility().SetHasPopup(ax::mojom::HasPopup::kMenu);
+ 
+@@ -132,7 +133,11 @@
+   CHECK(base::FeatureList::IsEnabled(
+       extensions_features::kExtensionsMenuAccessControl));
+ 
+-  SetVectorIcon(ExtensionsToolbarViewModel::GetToolbarButtonIcon(state));
++  // Rime: Aside's puzzle piece unless the state needs its own icon.
++  SetVectorIcon(
++      state == ExtensionsToolbarViewModel::ExtensionsToolbarButtonState::kDefault
++          ? rime::kExtensionsIcon
++          : ExtensionsToolbarViewModel::GetToolbarButtonIcon(state));
+   UpdateCachedTooltipText(state);
+   GetViewAccessibility().SetName(
+       ExtensionsToolbarViewModel::GetToolbarButtonAccessibleText(state));
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -507,6 +507,8 @@
@@ -18408,7 +18510,19 @@
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
  #include "ui/base/resource/resource_bundle_win.h"
-@@ -767,6 +771,23 @@
+@@ -478,10 +482,7 @@
+     // Rime: the system material shows through the whole window. Tint it with
+     // the theme's frame color so themes and accent colors still come through,
+     // the way Zen tints its translucent sidebar.
+-    const SkColor titlebar_color = GetTitlebarColor();
+-    canvas->DrawColor(SkColorSetA(
+-        titlebar_color,
+-        rime::GetBackdropTintAlpha(color_utils::IsDark(titlebar_color))));
++    canvas->DrawColor(rime::GetBackdropTint(GetTitlebarColor()));
+     return;
+   }
+   PaintTitlebar(canvas);
+@@ -767,6 +768,23 @@
            ? (TitlebarHeight(false) - WindowTopY())
            : GetFrameHeight();
  
@@ -31928,26 +32042,7 @@
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
  #include "chrome/browser/ui/web_applications/app_browser_controller.h"
  #include "chrome/common/buildflags.h"
-@@ -256,6 +259,18 @@
-     }
-   }
- 
-+  // Rime: as in Aside, the tab row starts with a button that moves the tabs
-+  // into the sidebar.
-+  if (browser &&
-+      browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL) {
-+    rime_show_sidebar_button_ =
-+        AddChildView(rime::CreateShowSidebarButton(browser_view));
-+    rime_show_sidebar_button_->SetProperty(views::kCrossAxisAlignmentKey,
-+                                           views::LayoutAlignment::kCenter);
-+    rime_show_sidebar_button_->SetProperty(
-+        views::kMarginsKey, gfx::Insets::TLBR(0, 0, 0, 4));
-+  }
-+
-   tab_strip_ = AddChildView(CreateTabStrip(this, browser_view));
- 
-   // Allow the |tab_strip_| to grow into the free space available in
-@@ -271,10 +286,9 @@
+@@ -271,10 +274,9 @@
          std::make_unique<NewTabButton>(
              base::BindRepeating(&TabStrip::NewTabButtonPressed,
                                  base::Unretained(tab_strip_)),
@@ -31961,14 +32056,16 @@
  
      new_tab_button_ = AddChildView(std::move(tab_strip_control_button));
  
-@@ -306,9 +320,28 @@
+@@ -306,9 +308,30 @@
      tab_strip_action_container_ =
          AddChildView(std::move(tab_strip_action_container));
    }
 +
 +  // Rime: the app menu ends the tab row, before the caption buttons, as in
 +  // Aside. With the WebUI app menu the toolbar keeps its own.
-+  if (rime_show_sidebar_button_ && browser_view->toolbar() &&
++  if (browser &&
++      browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
++      browser_view->toolbar() &&
 +      !features::IsWebUIAppMenuButtonEnabled()) {
 +    rime_app_menu_button_ = AddChildView(
 +        rime::CreateAsideAppMenuButton(browser_view->toolbar()));
@@ -31983,21 +32080,18 @@
 +bool HorizontalTabStripRegionViewOld::ShowsRimeTabRowButtons() const {
 +  const auto* const layout_controller =
 +      HeliumLayoutStateController::From(browser_view_->browser());
-+  return rime_show_sidebar_button_ && layout_controller &&
++  return rime_app_menu_button_ && layout_controller &&
 +         layout_controller->IsClassicLayout();
 +}
 +
  HorizontalTabStripRegionViewOld::~HorizontalTabStripRegionViewOld() {
    // These objects have pointers to TabStripController, which is also destoroyed
    // by this class. Remove child views that hold raw_ptr to TabStripController.
-@@ -383,6 +416,14 @@
+@@ -383,6 +406,11 @@
      children.emplace_back(reserved_grab_handle_space_.get());
    }
  
-+  // Rime: the buttons at either end of the row.
-+  if (rime_show_sidebar_button_) {
-+    children.emplace_back(rime_show_sidebar_button_.get());
-+  }
++  // Rime: the app menu at the end of the row.
 +  if (rime_app_menu_button_) {
 +    children.emplace_back(rime_app_menu_button_.get());
 +  }
@@ -32005,16 +32099,12 @@
    return children;
  }
  
-@@ -404,6 +445,17 @@
+@@ -404,6 +432,13 @@
      }
    }
  
 +  // Rime: the tab row's own buttons only show in the classic layout.
 +  const bool show_rime_buttons = ShowsRimeTabRowButtons();
-+  if (rime_show_sidebar_button_ &&
-+      rime_show_sidebar_button_->GetVisible() != show_rime_buttons) {
-+    rime_show_sidebar_button_->SetVisible(show_rime_buttons);
-+  }
 +  if (rime_app_menu_button_ &&
 +      rime_app_menu_button_->GetVisible() != show_rime_buttons) {
 +    rime_app_menu_button_->SetVisible(show_rime_buttons);
@@ -32048,12 +32138,11 @@
    // TabStripRegionView:
    void InitializeTabStrip() override;
    void ResetTabStrip() override;
-@@ -131,6 +140,10 @@
+@@ -131,6 +140,9 @@
    raw_ptr<TabStripComboButton> combo_button_ = nullptr;
    raw_ptr<views::Button> new_tab_button_ = nullptr;
  
-+  // Rime: the buttons at either end of the tab row.
-+  raw_ptr<views::Button> rime_show_sidebar_button_ = nullptr;
++  // Rime: the app menu at the end of the tab row.
 +  raw_ptr<BrowserAppMenuButton> rime_app_menu_button_ = nullptr;
 +
    std::unique_ptr<views::ActionViewController> action_view_controller_;
@@ -43232,6 +43321,18 @@
 +  }
 +  return std::nullopt;
 +}
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -375,6 +375,9 @@
+   }
+ 
+   title_->SetProperty(views::kElementIdentifierKey, kVerticalTabTitleElementId);
++  // Rime: Aside's tab titles are 14px in the sidebar and 13px in the tab row.
++  title_->SetFontList(title_->font_list().DeriveWithSizeDelta(
++      orientation_ == TabStripOrientation::kVertical ? 2 : 1));
+   SetProperty(views::kElementIdentifierKey, kTabElementId);
+   // Layout manager must be set after child views are created because the
+   // vertical layout stores pointers to those children.
 --- a/chrome/browser/ui/views/tabs/organizer/organizer_panel_host.cc
 +++ b/chrome/browser/ui/views/tabs/organizer/organizer_panel_host.cc
 @@ -1,110 +1,113 @@
@@ -43589,6 +43690,27 @@
      const int tab_width = tab_sizer.CalculateTabWidth(tab);
      bounds.emplace_back(next_x, 0, tab_width,
                          TabStyle::Get()->GetStandardHeight());
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
+@@ -24,7 +24,8 @@
+           GetLayoutConstant(LayoutConstant::kVerticalTabStripNewTabButtonSize),
+           kIconSize) {
+   SetCornerRadius(GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius));
+-  SetForegroundColorId(kColorToolbarButtonIconDisabled);
++  // Rime: as bright as the tab titles below it, as in Aside.
++  SetForegroundColorId(kColorTabForegroundInactiveFrameActive);
+   SetHorizontalAlignment(gfx::HorizontalAlignment::ALIGN_LEFT);
+   // Align the icon with the tab favicons.
+   const int horizontal_padding =
+@@ -34,6 +35,8 @@
+   SetImageLabelSpacing(kBigPadding);
+   SetShouldShowLabel(true);
+   SetLabelText(l10n_util::GetStringUTF16(IDS_ACCNAME_NEWTAB));
++  // Rime: the same 14px text as the sidebar's tab titles.
++  label()->SetFontList(label()->font_list().DeriveWithSizeDelta(2));
+   SetPreferredSize(
+       gfx::Size(-1, GetLayoutConstant(LayoutConstant::kVerticalTabHeight)));
+ }
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
 @@ -1,103 +1,127 @@

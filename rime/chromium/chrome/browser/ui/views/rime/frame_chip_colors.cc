@@ -78,14 +78,15 @@ SkColor GetFrameTabColor(const ui::ColorProvider& color_provider,
   return gfx::Tween::ColorValueBetween(hover, resting, hovered);
 }
 
-SkColor GetPinnedTileEdgeColor(const ui::ColorProvider& color_provider,
-                               bool active) {
+SkColor GetTabEdgeColor(const ui::ColorProvider& color_provider,
+                        bool pinned,
+                        bool active) {
   // Light edges read as a lit rim on a dark frame, dark ones as a crease on a
   // light frame.
   if (color_utils::IsDark(color_provider.GetColor(ui::kColorFrameActive))) {
-    return SkColorSetA(SK_ColorWHITE, active ? 0x2E : 0x1A);
+    return SkColorSetA(SK_ColorWHITE, !pinned ? 0x0F : active ? 0x26 : 0x12);
   }
-  return SkColorSetA(SK_ColorBLACK, active ? 0x1F : 0x12);
+  return SkColorSetA(SK_ColorBLACK, !pinned ? 0x0F : active ? 0x1F : 0x12);
 }
 
 }  // namespace rime

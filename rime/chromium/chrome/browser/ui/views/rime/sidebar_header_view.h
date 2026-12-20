@@ -36,11 +36,6 @@ namespace rime {
 std::unique_ptr<BrowserAppMenuButton> CreateAsideAppMenuButton(
     ToolbarView* toolbar);
 
-// The button at the start of the horizontal tab row, as in Aside: it moves
-// the tabs into the sidebar.
-std::unique_ptr<views::Button> CreateShowSidebarButton(
-    BrowserView* browser_view);
-
 // The row at the top of the vertical tab strip: the app menu on the left, then
 // tab search and the collapse toggle on the right. The space between them
 // drags the window. A collapsed strip shows only the collapse toggle.
@@ -48,7 +43,8 @@ class SidebarHeaderView : public views::View {
   METADATA_HEADER(SidebarHeaderView, views::View)
 
  public:
-  static constexpr int kHeight = 40;
+  // Centers the buttons on the toolbar beside the sidebar.
+  static constexpr int kHeight = 48;
 
   SidebarHeaderView(BrowserView* browser_view,
                     tabs::VerticalTabStripStateController* state_controller);
