@@ -69,6 +69,7 @@ source_set("sidebar_header_view") {
     "//ui/views",
   ]
   deps = [
+    ":aside_icons",
     "//chrome/app:command_ids",
     "//chrome/app:branded_strings",
     "//chrome/app:generated_resources",
@@ -103,5 +104,33 @@ source_set("page_title_label") {
     "//chrome/common:constants",
     "//ui/color",
     "//ui/gfx",
+  ]
+}
+
+source_set("aside_icons") {
+  sources = [
+    "aside_icons.cc",
+    "aside_icons.h",
+  ]
+  deps = [
+    "//components/vector_icons",
+    "//ui/gfx",
+  ]
+}
+
+source_set("page_color") {
+  sources = [
+    "page_color.cc",
+    "page_color.h",
+  ]
+  public_deps = [ "//skia" ]
+  deps = [
+    "//base",
+    "//chrome/browser/ui/color:color_headers",
+    "//ui/base",
+    "//ui/color",
+    "//ui/color:color_provider_key",
+    "//ui/gfx",
+    "//ui/views",
   ]
 }

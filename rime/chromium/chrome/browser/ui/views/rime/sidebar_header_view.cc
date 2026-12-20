@@ -16,6 +16,7 @@
 #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 #include "chrome/browser/ui/ui_features.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/rime/aside_icons.h"
 #include "chrome/browser/ui/views/tabs/vertical/top_container_button.h"
 #include "chrome/browser/ui/views/toolbar/browser_app_menu_button.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
@@ -36,6 +37,58 @@ namespace {
 
 // Space between the two buttons on the right.
 constexpr int kTrailingButtonGap = 2;
+
+// The app menu button as a sibling of the header's other buttons: the same
+// size, thin-line icon and colors. An update or error badge still shows as
+// the usual labelled chip.
+class SidebarAppMenuButton : public BrowserAppMenuButton {
+  METADATA_HEADER(SidebarAppMenuButton, BrowserAppMenuButton)
+
+ public:
+  explicit SidebarAppMenuButton(ToolbarView* toolbar)
+      : BrowserAppMenuButton(toolbar) {}
+  SidebarAppMenuButton(const SidebarAppMenuButton&) = delete;
+  SidebarAppMenuButton& operator=(const SidebarAppMenuButton&) = delete;
+  ~SidebarAppMenuButton() override = default;
+
+  // BrowserAppMenuButton:
+  void UpdateIcon() override {
+    const ui::ImageModel model = ui::ImageModel::FromVectorIcon(
+        kMenuIcon, GetIconColorId(), GetIconSize());
+    for (auto state : kButtonStates) {
+      SetImageModel(state, model);
+    }
+  }
+
+  gfx::Size CalculatePreferredSize(
+      const views::SizeBounds& available_size) const override {
+    if (!IsLabelPresentAndVisible()) {
+      const int size = GetLayoutConstant(
+          LayoutConstant::kVerticalTabStripCollapseButtonSize);
+      return gfx::Size(size, size);
+    }
+    return BrowserAppMenuButton::CalculatePreferredSize(available_size);
+  }
+
+  gfx::Size GetMinimumSize() const override {
+    return GetPreferredSize();
+  }
+
+ protected:
+  int GetIconSize() const override {
+    return GetLayoutConstant(LayoutConstant::kVerticalTabStripButtonIconSize);
+  }
+
+ private:
+  ui::ColorId GetIconColorId() const {
+    return GetWidget() && GetWidget()->ShouldPaintAsActive()
+               ? kColorTabForegroundInactiveFrameActive
+               : kColorTabForegroundInactiveFrameInactive;
+  }
+};
+
+BEGIN_METADATA(SidebarAppMenuButton)
+END_METADATA
 
 bool IsHitInChild(views::View* parent,
                   views::View* child,
@@ -61,7 +114,7 @@ SidebarHeaderView::SidebarHeaderView(
   // for, so the header shows only its right side.
   if (ToolbarView* toolbar = browser_view_->toolbar();
       toolbar && !features::IsWebUIAppMenuButtonEnabled()) {
-    auto app_menu_button = std::make_unique<BrowserAppMenuButton>(toolbar);
+    auto app_menu_button = std::make_unique<SidebarAppMenuButton>(toolbar);
     app_menu_button->SetFlipCanvasOnPaintForRTLUI(true);
     app_menu_button->GetViewAccessibility().SetName(
         l10n_util::GetStringUTF16(IDS_ACCNAME_APP));
@@ -193,9 +246,12 @@ void SidebarHeaderView::UpdateButtons() {
   // TopContainerButton only takes vector icons and colors them for the
   // window's active state.
   tab_search_button_->UpdateIcon(
-      ui::ImageModel::FromVectorIcon(vector_icons::kSearchIcon));
+      ui::ImageModel::FromVectorIcon(kSearchIcon));
   collapse_button_->UpdateIcon(
       ui::ImageModel::FromVectorIcon(GetCollapseIcon()));
+  if (app_menu_button_) {
+    app_menu_button_->UpdateIcon();
+  }
 
   const std::u16string text = l10n_util::GetStringUTF16(
       collapsed_ ? IDS_EXPAND_VERTICAL_TABS : IDS_COLLAPSE_VERTICAL_TABS);
@@ -205,8 +261,8 @@ void SidebarHeaderView::UpdateButtons() {
 
 const gfx::VectorIcon& SidebarHeaderView::GetCollapseIcon() const {
   return state_controller_ && state_controller_->IsTabStripRightAligned()
-             ? views::kSidebarRightIcon
-             : views::kSidebarLeftIcon;
+             ? kSidebarRightIcon
+             : kSidebarLeftIcon;
 }
 
 BEGIN_METADATA(SidebarHeaderView)
