@@ -95,6 +95,7 @@ def prepare_source(args):
         source.mount(symlink=False)
         print("Apply patches using quilt, then press Enter")
         input()
+        source.apply_rime_patches()
     else:
         source.apply_patches()
 

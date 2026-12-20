@@ -1,0 +1,272 @@
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -33,6 +33,9 @@
+ bool HeliumNativeFrameAvailable() {
+ #if BUILDFLAG(IS_MAC)
+   return base::FeatureList::IsEnabled(kHeliumNativeFrameMaterials);
++#elif BUILDFLAG(IS_WIN)
++  // Rime: Windows 11 materials, see chrome/browser/ui/views/rime.
++  return true;
+ #else
+   return false;
+ #endif
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -140,7 +140,9 @@
+ 
+   registry->RegisterBooleanPref(prefs::kHeliumRoundedFrame, true);
+ 
+-  registry->RegisterBooleanPref(prefs::kHeliumNativeFrameMaterials, false);
++  // Rime: on by default, for acrylic browser windows on Windows 11.
++  registry->RegisterBooleanPref(prefs::kHeliumNativeFrameMaterials,
++                                BUILDFLAG(IS_WIN));
+ 
+   registry->RegisterBooleanPref(prefs::kHeliumCenteredLocationBar, false);
+ 
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -352,10 +352,10 @@
+       Show a rounded frame around web contents
+     </message>
+     <message name="IDS_SETTINGS_NATIVE_FRAME_MATERIALS" desc="Label for the toggle which enables or disables native system materials on the browser frame.">
+-      Use native frame materials (experimental)
++      Translucent window
+     </message>
+     <message name="IDS_SETTINGS_NATIVE_FRAME_MATERIALS_DESCRIPTION" desc="Description for the toggle which enables native system materials on the browser frame.">
+-      Applies native materials to the browser frame surfaces. May cause UI clarity issues.
++      Shows the Windows 11 acrylic material behind tabs and toolbars. Change the material in chrome://flags/#window-backdrop.
+     </message>
+     <message name="IDS_SETTINGS_LAYOUT" desc="Title of the settings section which controls how the browser UI is laid out.">
+       Layout
+--- a/chrome/browser/ui/views/helium/BUILD.gn
++++ b/chrome/browser/ui/views/helium/BUILD.gn
+@@ -49,6 +49,10 @@
+     "//ui/views",
+   ]
+ 
++  if (is_win) {
++    deps += [ "//chrome/browser/ui/views/rime:window_backdrop" ]
++  }
++
+   if (is_mac) {
+     sources += [
+       "native_frame_materials_mac.h",
+--- a/chrome/browser/ui/views/helium/native_frame_materials.cc
++++ b/chrome/browser/ui/views/helium/native_frame_materials.cc
+@@ -11,6 +11,9 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/ui/views/rime/window_backdrop_win.h"
++#endif
+ #include "ui/views/view.h"
+ #include "ui/views/widget/widget.h"
+ 
+@@ -48,6 +51,12 @@
+ bool PlatformSupportsNativeFrameMaterials(const BrowserView& browser_view) {
+ #if BUILDFLAG(IS_MAC)
+   return true;
++#elif BUILDFLAG(IS_WIN)
++  // DWM draws the material, so it needs the native frame: custom themes use
++  // an opaque frame that Chrome paints.
++  const views::Widget* widget = browser_view.GetWidget();
++  return rime::SupportsSystemBackdrop() &&
++         (!widget || widget->ShouldUseNativeFrame());
+ #else
+   // Enabled by the platform that implements the material.
+   return false;
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -1303,6 +1303,7 @@
+       ":browser_desktop_window_tree_host",
+       "//base",
+       "//chrome/browser/profiles:profile_util",
++      "//components/prefs",
+       "//ui/base/mojom:ui_base_types",
+       "//ui/views",
+     ]
+@@ -1324,9 +1325,12 @@
+       "//chrome/browser/lifetime",
+       "//chrome/browser/profiles:profile_manager",
+       "//chrome/browser/profiles:profile_util",
++      "//chrome/browser/profiles:profile",
+       "//chrome/browser/themes",
+       "//chrome/browser/ui:ui_features",
+       "//chrome/browser/ui/views/frame:browser_view_header",
++      "//chrome/browser/ui/views/helium:native_frame_materials",
++      "//chrome/browser/ui/views/rime:window_backdrop",
+       "//chrome/browser/ui/views/tabs:tab_strip",
+       "//chrome/browser/win",
+       "//chrome/common:constants",
+@@ -1826,6 +1830,8 @@
+       "//chrome/browser/ui:view_ids",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/color:color_headers",
++      "//chrome/browser/ui/views/helium:native_frame_materials",
++      "//chrome/browser/ui/views/rime:window_backdrop",
+       "//chrome/browser/ui/views/tabs:new_tab_button",
+       "//chrome/browser/ui/views/tabs:tab_strip",
+       "//chrome/browser/ui/views/toolbar",
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
+@@ -19,6 +19,7 @@
+ #include "base/win/scoped_gdi_object.h"
+ #include "chrome/browser/profiles/profile_attributes_storage.h"
+ #include "chrome/browser/ui/views/frame/browser_desktop_window_tree_host.h"
++#include "components/prefs/pref_change_registrar.h"
+ #include "ui/base/mojom/window_show_state.mojom-forward.h"
+ #include "ui/views/widget/desktop_aura/desktop_window_tree_host_win.h"
+ 
+@@ -75,6 +76,7 @@
+   views::FrameMode GetFrameMode() const override;
+   bool ShouldUseNativeFrame() const override;
+   bool ShouldWindowContentsBeTransparent() const override;
++  void FrameTypeChanged() override;
+   void HandleWindowMinimizedOrRestored(bool restored) override;
+   void ClientDestroyedWidget() override;
+ 
+@@ -90,6 +92,10 @@
+ 
+   void SetWindowIcon(bool badged);
+ 
++  // Rime: puts the Windows 11 material behind the window, or takes it away,
++  // to follow the "native frame materials" appearance setting.
++  void OnNativeFrameMaterialsChanged();
++
+   // Shows the custom Views system menu at the default location (top left).
+   void ShowViewsSystemMenuAtDefaultLocation();
+ 
+@@ -115,6 +121,8 @@
+   // This will be null pre Win10.
+   scoped_refptr<VirtualDesktopHelper> virtual_desktop_helper_;
+ 
++  PrefChangeRegistrar profile_pref_registrar_;
++
+   base::WeakPtrFactory<BrowserDesktopWindowTreeHostWin> weak_factory_{this};
+ };
+ 
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+@@ -20,6 +20,7 @@
+ #include "base/win/windows_version.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/lifetime/application_lifetime_desktop.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_avatar_icon_util.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/themes/theme_service.h"
+@@ -33,10 +34,13 @@
+ #include "chrome/browser/ui/views/frame/system_menu_insertion_delegate_win.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/frame/windows_caption_button.h"
++#include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/views/rime/window_backdrop_win.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+ #include "chrome/browser/win/app_icon.h"
+ #include "chrome/browser/win/titlebar_config.h"
+ #include "chrome/common/chrome_constants.h"
++#include "chrome/common/pref_names.h"
+ #include "components/policy/core/common/policy_pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -293,6 +297,17 @@
+   virtual_desktop_helper_ =
+       base::MakeRefCounted<VirtualDesktopHelper>(params.workspace);
+   virtual_desktop_helper_->Init(GetHWND());
++
++  if (browser_view_ && browser_view_->GetProfile()) {
++    rime::SetSystemBackdrop(
++        GetHWND(), helium::ShouldUseNativeFrameMaterials(browser_view_.get()));
++    profile_pref_registrar_.Init(browser_view_->GetProfile()->GetPrefs());
++    profile_pref_registrar_.Add(
++        prefs::kHeliumNativeFrameMaterials,
++        base::BindRepeating(
++            &BrowserDesktopWindowTreeHostWin::OnNativeFrameMaterialsChanged,
++            base::Unretained(this)));
++  }
+ }
+ 
+ void BrowserDesktopWindowTreeHostWin::Show(
+@@ -544,10 +559,15 @@
+ bool BrowserDesktopWindowTreeHostWin::ShouldWindowContentsBeTransparent()
+     const {
+   CHECK(browser_view_);
+-  return false;
++  // Rime: let the system material show wherever the browser UI doesn't paint.
++  // Web contents stay opaque.
++  return browser_view_->browser() &&
++         helium::ShouldUseNativeFrameMaterials(browser_view_.get()) &&
++         !IsFullscreen();
+ }
+ 
+ void BrowserDesktopWindowTreeHostWin::ClientDestroyedWidget() {
++  profile_pref_registrar_.RemoveAll();
+   profile_observation_.Reset();
+   system_menu_.reset();
+   browser_window_property_manager_.reset();
+@@ -633,6 +653,28 @@
+                                                    avatar_bitmap_2x);
+ }
+ 
++void BrowserDesktopWindowTreeHostWin::FrameTypeChanged() {
++  DesktopWindowTreeHostWin::FrameTypeChanged();
++  // Themes switch between the native frame, which shows the material, and the
++  // opaque one, which doesn't.
++  if (browser_view_ && browser_view_->browser()) {
++    rime::SetSystemBackdrop(
++        GetHWND(), helium::ShouldUseNativeFrameMaterials(browser_view_.get()));
++  }
++}
++
++void BrowserDesktopWindowTreeHostWin::OnNativeFrameMaterialsChanged() {
++  if (!browser_view_ || !GetWidget()) {
++    return;
++  }
++
++  // Sets the backdrop and recomputes whether the window contents are
++  // transparent, then lets the views that skip their backgrounds for the
++  // material repaint.
++  GetWidget()->FrameTypeChanged();
++  GetWidget()->ThemeChanged();
++}
++
+ void BrowserDesktopWindowTreeHostWin::SetWindowIcon(bool badged) {
+   // Keep the previous badged icon alive until the window has switched away
+   // from it.
+--- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc
++++ b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
+@@ -28,6 +28,8 @@
+ #include "chrome/browser/ui/views/frame/minimize_button_metrics_win.h"
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
++#include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/views/rime/window_backdrop_win.h"
+ #include "chrome/browser/ui/views/tabs/new_tab_button.h"
+ #include "chrome/browser/ui/views/tabs/tab.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+@@ -49,6 +51,7 @@
+ #include "ui/display/win/dpi.h"
+ #include "ui/display/win/screen_win.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/dip_util.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+ #include "ui/gfx/geometry/rounded_corners_f.h"
+@@ -471,6 +474,16 @@
+ 
+ void BrowserFrameViewWin::OnPaint(gfx::Canvas* canvas) {
+   TRACE_EVENT0("views.frame", "BrowserFrameViewWin::OnPaint");
++  if (helium::ShouldUseNativeFrameMaterials(GetBrowserView())) {
++    // Rime: the system material shows through the whole window. Tint it with
++    // the theme's frame color so themes and accent colors still come through,
++    // the way Zen tints its translucent sidebar.
++    const SkColor titlebar_color = GetTitlebarColor();
++    canvas->DrawColor(SkColorSetA(
++        titlebar_color,
++        rime::GetBackdropTintAlpha(color_utils::IsDark(titlebar_color))));
++    return;
++  }
+   PaintTitlebar(canvas);
+ }
+ 

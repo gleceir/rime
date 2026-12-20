@@ -1,0 +1,21 @@
+# You can use, redistribute, and/or modify this source code under
+# the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+source_set("window_backdrop_switches") {
+  sources = [ "window_backdrop_switches.h" ]
+}
+
+if (is_win) {
+  source_set("window_backdrop") {
+    sources = [
+      "window_backdrop_win.cc",
+      "window_backdrop_win.h",
+    ]
+    public_deps = [
+      ":window_backdrop_switches",
+      "//skia",
+    ]
+    deps = [ "//base" ]
+    libs = [ "dwmapi.lib" ]
+  }
+}

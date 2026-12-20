@@ -158,6 +158,7 @@ def setup(*args):
     source.set_version()
     mount()
     q('push', '-a')
+    source.apply_rime_patches()
 
     # The Linux compiler's extraction patch has to be applied before this.
     if remoteexec.enabled():
