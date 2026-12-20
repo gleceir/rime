@@ -13,10 +13,15 @@ class BrowserView;
 namespace rime {
 
 // Whether the toolbar and the page form one rounded panel that floats in the
-// window beside a docked vertical tab strip, as in Aside. The frame asks this
-// to place the caption buttons inside the panel before the browser view lays
-// out, so it only looks at state, never at the layout.
+// window, as in Aside: beside a docked vertical tab strip, or below the row of
+// horizontal tabs. It only looks at state, never at the layout, so the frame
+// can ask before the browser view lays out.
 bool ShouldShowPagePanelCard(const BrowserView& browser_view);
+
+// Whether the panel runs to the top of the window, beside a docked vertical
+// tab strip, so the caption buttons go inside it at the end of the toolbar.
+// With horizontal tabs they stay at the end of the tab row instead.
+bool ShouldPlaceCaptionButtonsInPagePanel(const BrowserView& browser_view);
 
 // Sits behind the page panel and is one border thickness bigger on every side.
 // It paints the outline that hugs the panel's rounded edge and the divider

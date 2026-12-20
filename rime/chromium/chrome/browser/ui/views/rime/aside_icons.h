@@ -21,6 +21,7 @@ extern const gfx::VectorIcon kSearchIcon;
 extern const gfx::VectorIcon kSidebarLeftIcon;
 extern const gfx::VectorIcon kSidebarRightIcon;
 extern const gfx::VectorIcon kMenuIcon;
+extern const gfx::VectorIcon kAddIcon;
 
 }  // namespace rime
 
