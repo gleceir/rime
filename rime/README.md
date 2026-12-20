@@ -1,0 +1,39 @@
+# Rime
+
+Rime is [Helium](https://github.com/imputnet/helium) for Windows with the look and workflow of
+[Zen](https://github.com/zen-browser/desktop): tabs in a sidebar, web pages on a floating card,
+and a translucent acrylic window on Windows 11. Helium updates still merge in automatically.
+
+## How Rime sits on top of Helium
+
+Everything Rime adds lives in [`rime/`](.), so merges from upstream
+[helium-windows](https://github.com/imputnet/helium-windows) don't conflict with it:
+
+- `rime/patches/series` is applied after Helium's and the Windows patches.
+- `rime/chromium/` holds Rime's new source files, which are copied into the tree before its
+  patches apply, the same way Helium does with `helium-chromium/chromium/`.
+- `scripts/source.py`, `dev.py` and `build.py` each have a line or two that hook this in.
+
+What Rime changes:
+
+| | |
+|---|---|
+| Acrylic window | On Windows 11 22H2 and later, browser windows have an acrylic background behind the sidebar and toolbar, tinted with the theme color. This builds on Helium's "native frame materials" support, which was macOS only. Turn it off with *Settings > Appearance > Translucent window*, or choose Mica or Mica Alt in `chrome://flags/#window-backdrop`. Custom themes with images use Chrome's opaque frame, so they don't get it. |
+| Sidebar by default | New profiles start with Helium's vertical layout. Compact mode is Helium's "zen mode" layout. |
+
+### Staying up to date with Helium
+
+[`rime-sync.yml`](../.github/workflows/rime-sync.yml) runs every six hours. When helium-windows has
+moved, it merges it, then runs [`rime/devutils/check_patches.py`](devutils/check_patches.py),
+which extracts just the files the patches touch from the Chromium tarball and applies every
+series in build order. If all of it applies, the merge goes straight to `main`. If the merge
+conflicts or a Rime patch no longer applies, it opens a pull request with the failing patch instead.
+
+Builds still need the Windows build workflow or a local `python build.py`. Helium's own updater
+is only built in when its signing key is set, so Rime builds never update themselves to Helium.
+
+### Changing Rime's patches
+
+Run `he setup` as in the [main README](../README.md#developer-info); it applies Rime's series after quilt applies Helium's. Rime's patches
+aren't in quilt's series, so to change one, edit the tree, then regenerate it with `diff -u`
+against the file from a fresh `he setup`, keeping the `a/` and `b/` prefixes.

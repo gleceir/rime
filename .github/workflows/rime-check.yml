@@ -1,0 +1,21 @@
+name: Check Rime patches apply
+
+on:
+  pull_request:
+    paths: ['rime/**', 'patches/**', 'helium-chromium', 'scripts/source.py']
+  push:
+    branches: [main]
+    paths: ['rime/**']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: python3 rime/devutils/check_patches.py --cache "$RUNNER_TEMP/tarballs"

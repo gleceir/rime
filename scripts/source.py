@@ -26,6 +26,9 @@ from . import DOWNLOAD_CACHE, HELIUM_REPO, ROOT_DIR, SOURCE_TREE
 
 _PATCH_BIN = SOURCE_TREE / 'third_party/git/usr/bin/patch.exe'
 
+# Rime keeps its patches apart from Helium's so upstream merges don't conflict.
+RIME_PATCHES = ROOT_DIR / 'rime' / 'patches'
+
 
 def fetch(tarball, arm, extractors):
     """Download or clone Chromium and its dependencies into the source tree."""
@@ -79,12 +82,24 @@ def mount(symlink=True):
     if symlink:
         command.append('--symlink')
 
-    subprocess.run([*command, '-p', str(ROOT_DIR / 'patches'), str(SOURCE_TREE)], check=True)
+    # Rime's patches also edit Helium's files, so those must be copies, not links.
+    subprocess.run([*command, '-p', str(ROOT_DIR / 'patches'), '-p', str(RIME_PATCHES),
+                    str(SOURCE_TREE)], check=True)
+    subprocess.run([*command, '-d', str(RIME_PATCHES.parent / 'chromium'), '-p',
+                    str(RIME_PATCHES), str(SOURCE_TREE)], check=True)
+
+
+def apply_rime_patches():
+    """Apply Rime's patches on a tree that quilt has applied the rest to."""
+    patches.apply_patches(
+        patches.generate_patches_from_series(RIME_PATCHES, resolve=True),
+        SOURCE_TREE,
+        patch_bin_path=_PATCH_BIN)
 
 
 def apply_patches():
-    """Apply the shared helium-chromium patches, then the Windows ones."""
-    for patches_dir in (HELIUM_REPO / 'patches', ROOT_DIR / 'patches'):
+    """Apply the shared helium-chromium patches, the Windows ones, then Rime's."""
+    for patches_dir in (HELIUM_REPO / 'patches', ROOT_DIR / 'patches', RIME_PATCHES):
         patches.apply_patches(
             patches.generate_patches_from_series(patches_dir, resolve=True),
             SOURCE_TREE,
