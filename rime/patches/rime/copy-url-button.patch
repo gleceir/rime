@@ -1,0 +1,130 @@
+--- a/chrome/browser/ui/views/location_bar/BUILD.gn
++++ b/chrome/browser/ui/views/location_bar/BUILD.gn
+@@ -75,6 +75,7 @@
+     ":location_bar",
+     "//chrome/browser:defaults",
+     "//chrome/browser/ui/views/helium:native_frame_materials",
++    "//chrome/browser/ui/views/rime:copy_url_button",
+     "//chrome/browser/ui/views/rime:frame_chip_colors",
+     "//chrome/browser/ui:browser_command_controller",
+     "//chrome/browser/ui:browser_commands",
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -63,7 +63,10 @@
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/views/rime/copy_url_button.h"
+ #include "chrome/browser/ui/views/rime/frame_chip_colors.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/views/location_bar/content_setting_image_view.h"
+ #include "chrome/browser/ui/views/location_bar/extension_debugger_warning_view.h"
+ #include "chrome/browser/ui/views/location_bar/location_bar_layout.h"
+@@ -584,6 +587,15 @@
+   clear_all_button_ = AddChildView(std::move(clear_all_button));
+   RefreshClearAllButtonIcon();
+ 
++  if (browser_) {
++    copy_url_button_ = AddChildView(std::make_unique<rime::CopyUrlButton>(
++        base::BindRepeating(
++            [](BrowserWindowInterface* browser) {
++              chrome::ExecuteCommand(browser, IDC_COPY_URL);
++            },
++            base::Unretained(browser_.get()))));
++  }
++
+   auto ai_mode_hint_label = std::make_unique<views::Label>(
+       std::u16string(), CONTEXT_OMNIBOX_PRIMARY, views::style::STYLE_PRIMARY);
+   ai_mode_hint_label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+@@ -989,6 +1001,12 @@
+     }
+   };
+ 
++  // Rightmost, where Zen has it on the left.
++  if (copy_url_button_) {
++    add_trailing_decoration(copy_url_button_, /*intra_item_padding=*/0,
++                            /*edge_padding=*/trailing_decorations_edge_padding);
++  }
++
+   if (features::IsPageActionsElevatedToolbarEnabled()) {
+     if (page_action_container_ && page_action_container_->GetVisible()) {
+       const bool is_capsule_active = page_action_container_->IsCapsuleActive();
+@@ -2354,6 +2372,7 @@
+       GetOmniboxController()->edit_model()->user_input_in_progress() &&
+       !omnibox_view_->GetText().empty() &&
+       IsVirtualKeyboardVisible(GetWidget()));
++  UpdateCopyUrlButton();
+ 
+   InvalidateLayout();
+   SchedulePaint();
+@@ -2387,6 +2406,7 @@
+   // the omnibox is intentional, snapping is better than transitioning here.
+   hover_animation_.Reset();
+   RefreshBackground();
++  UpdateCopyUrlButton();
+ 
+   // The AI mode page action should only be visible when the omnibox
+   // is focused, so if there is a change in focus, refresh the icon.
+@@ -2420,6 +2440,7 @@
+     views::FocusRing::Get(this)->Refresh();
+   }
+   RefreshBackground();
++  UpdateCopyUrlButton();
+ 
+   // The AI mode page action should only be visible when the omnibox
+   // is focused, so if there is a change in focus, refresh the icon.
+@@ -2428,6 +2449,20 @@
+   location_icon_view_->Update(false, false);
+ }
+ 
++void LocationBarView::UpdateCopyUrlButton() {
++  if (!copy_url_button_) {
++    return;
++  }
++  const bool was_visible = copy_url_button_->GetVisible();
++  copy_url_button_->Update(
++      GetLocationBarModel()->GetURL(),
++      /*editing=*/(omnibox_view_ && omnibox_view_->HasFocus()) ||
++          GetOmniboxController()->edit_model()->user_input_in_progress());
++  if (copy_url_button_->GetVisible() != was_visible) {
++    InvalidateLayout();
++  }
++}
++
+ bool LocationBarView::IsFullWebUiOmniboxReady() const {
+   return is_full_webui_omnibox_ && omnibox_popup_view_ &&
+          omnibox_popup_view_->IsPopupHandlerReady();
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.h
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.h
+@@ -79,6 +79,10 @@
+ class PageActionController;
+ }  // namespace page_actions
+ 
++namespace rime {
++class CopyUrlButton;
++}  // namespace rime
++
+ namespace views {
+ class ImageButton;
+ class Label;
+@@ -390,6 +394,9 @@
+   // Updates the color of the icon for the "clear all" button.
+   void RefreshClearAllButtonIcon();
+ 
++  // Shows the copy link button when there is a page address to copy.
++  void UpdateCopyUrlButton();
++
+   // Returns true if a keyword is selected in the model.
+   bool ShouldShowKeywordBubble() const;
+ 
+@@ -643,6 +650,9 @@
+   // user to clear all text.
+   raw_ptr<views::ImageButton> clear_all_button_ = nullptr;
+ 
++  // Copies the page's URL. Only in browser windows.
++  raw_ptr<rime::CopyUrlButton> copy_url_button_ = nullptr;
++
+   // A label to show the AI Mode hint text.
+   raw_ptr<views::Label> ai_mode_hint_label_ = nullptr;
+ 

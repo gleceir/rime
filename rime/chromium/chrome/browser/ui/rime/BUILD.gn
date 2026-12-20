@@ -1,0 +1,14 @@
+# You can use, redistribute, and/or modify this source code under
+# the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+source_set("floating_url_bar") {
+  sources = [
+    "floating_url_bar.cc",
+    "floating_url_bar.h",
+  ]
+  public_deps = [ "//ui/base/unowned_user_data" ]
+  deps = [
+    "//chrome/browser/ui/browser_window",
+    "//components/prefs",
+  ]
+}
