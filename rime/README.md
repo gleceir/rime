@@ -1,8 +1,9 @@
 # Rime
 
-Rime is [Helium](https://github.com/imputnet/helium) for Windows with the look and workflow of
-[Zen](https://github.com/zen-browser/desktop): tabs in a sidebar, web pages on a floating card,
-and a translucent acrylic window on Windows 11. Helium updates still merge in automatically.
+Rime is [Helium](https://github.com/imputnet/helium) for Windows with the look of
+[Aside](https://aside.com), minus its AI features: a full-height tab sidebar on a translucent
+acrylic window, beside one panel that holds the toolbar and the page. Helium updates still merge
+in automatically.
 
 ## How Rime sits on top of Helium
 
@@ -22,10 +23,12 @@ What Rime changes:
 |---|---|
 | Acrylic window | On Windows 11 22H2 and later, browser windows have an acrylic background behind the sidebar and toolbar, tinted with the theme color. This builds on Helium's "native frame materials" support, which was macOS only. Turn it off with *Settings > Appearance > Translucent window*, or choose Mica or Mica Alt in `chrome://flags/#window-backdrop`. Custom themes with images use Chrome's opaque frame, so they don't get it. |
 | Sidebar by default | New profiles start with Helium's vertical layout. Compact mode is Helium's "zen mode" layout. |
-| Brighter chips | On the acrylic window, the address bar, the selected tab and pinned tabs are translucent white, a step brighter than the material behind them, as in Arc. Pinned tabs keep a faint background so they read as buttons. |
+| Full-height sidebar | As in Aside, the tab sidebar runs from the top of the window to the bottom. Its top row has the app menu on the left and tab search and the sidebar toggle on the right; collapsed, only the toggle shows. The toolbar sits beside the sidebar, next to the window buttons, and with the page below it forms one opaque panel with a rounded corner where it meets the sidebar. The page runs to the window's edges (the *Show a rounded frame around web contents* setting brings the card back). |
+| Address bar | The address bar has no box until you hover it. At rest it shows the site, then the page title in a dimmer color; the full address appears when you click it. |
+| Brighter chips | On the acrylic window, the selected tab and pinned tabs are translucent white, a step brighter than the material behind them, as in Arc. |
 | Copy link button | A chain button at the right end of the address bar copies the page's URL. It hides while you type. |
 | Floating address bar | As in [Zen](https://docs.zen-browser.app/user-manual/urlbar), the New Tab button and Ctrl+T open the address bar over the current page instead of opening a blank tab; what you pick opens in a new tab. Ctrl+L floats it too. Escape or clicking the page closes it, and text you typed stays for next time. *Settings > Appearance > Layout > Floating address bar* chooses when it floats: when opened from New Tab or the keyboard (the default), always (also when clicked), or never. |
-| Pinned tiles | Pinned tabs are a grid of tiles above the tab list, like Zen's Essentials and Dia's pinned row: 42 pixels tall in the expanded sidebar, square when it's collapsed, with gaps between them and a hairline edge on each instead of an outline around the group. |
+| Pinned tiles | Pinned tabs are a grid of tiles above the tab list, as in Aside: three to a row in the expanded sidebar, 40 pixels tall, with 6-pixel gaps. A last row with fewer tiles keeps the same tile width. In the collapsed sidebar they're square, one to a row. |
 | Faded favicons | Only tabs with no page loaded fade their icon: discarded or hibernated tabs, and restored tabs you haven't opened yet. The tab you're on never fades. |
 | Branding | Rime's frost icon, from [`assets/rime-icon-flat.svg`](../assets/rime-icon-flat.svg), replaces Helium's asterisk everywhere Helium puts it: the app, document and PDF icons, Start tiles, the window and taskbar, the logos on browser pages, the browser's own vector icons and the welcome page. Each bitmap is rendered from the SVG at its exact size rather than scaled down from a big one. At 22 pixels and below, the chevrons are drawn as plain arms, which keeps them from blurring together. |
 
