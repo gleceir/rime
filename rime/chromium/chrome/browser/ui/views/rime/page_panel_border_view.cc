@@ -5,6 +5,7 @@
 
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/helium/zen_mode_state.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
@@ -21,7 +22,7 @@
 
 namespace rime {
 
-bool ShouldShowPagePanelCard(const BrowserView& browser_view) {
+bool ShouldPlaceCaptionButtonsInPagePanel(const BrowserView& browser_view) {
   if (!browser_view.ShouldDrawVerticalTabStrip() ||
       browser_view.IsFullscreen()) {
     return false;
@@ -29,6 +30,25 @@ bool ShouldShowPagePanelCard(const BrowserView& browser_view) {
   // A floating (zen mode) tab strip lays the toolbar out across the top.
   const ZenModeState zen = browser_view.zen_mode().GetState();
   return !zen.enabled || zen.side_pinned;
+}
+
+bool ShouldShowPagePanelCard(const BrowserView& browser_view) {
+  if (ShouldPlaceCaptionButtonsInPagePanel(browser_view)) {
+    return true;
+  }
+  // Horizontal tabs in the classic layout: the tab row runs across the top of
+  // the window and the panel sits below it. Zen mode slides the top chrome
+  // away, so it keeps Helium's own layout.
+  if (browser_view.ShouldDrawVerticalTabStrip() ||
+      browser_view.IsFullscreen() || !browser_view.GetIsNormalType() ||
+      !browser_view.GetTabStripVisible() ||
+      browser_view.zen_mode().GetState().enabled) {
+    return false;
+  }
+  const HeliumLayoutStateController* const layout =
+      HeliumLayoutStateController::From(
+          const_cast<BrowserWindowInterface*>(browser_view.browser()));
+  return layout && layout->IsClassicLayout();
 }
 
 PagePanelBorderView::PagePanelBorderView() {

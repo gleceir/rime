@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_UI_VIEWS_RIME_SIDEBAR_HEADER_VIEW_H_
 #define CHROME_BROWSER_UI_VIEWS_RIME_SIDEBAR_HEADER_VIEW_H_
 
+#include <memory>
+
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -12,6 +14,7 @@
 class BrowserAppMenuButton;
 class BrowserView;
 class TopContainerButton;
+class ToolbarView;
 
 namespace gfx {
 struct VectorIcon;
@@ -26,6 +29,17 @@ class Button;
 }  // namespace views
 
 namespace rime {
+
+// The app menu button with the sidebar's thin-line icon, for the sidebar
+// header and for the end of the horizontal tab row. It stands in for the
+// toolbar's app menu button, which hides in those layouts.
+std::unique_ptr<BrowserAppMenuButton> CreateAsideAppMenuButton(
+    ToolbarView* toolbar);
+
+// The button at the start of the horizontal tab row, as in Aside: it moves
+// the tabs into the sidebar.
+std::unique_ptr<views::Button> CreateShowSidebarButton(
+    BrowserView* browser_view);
 
 // The row at the top of the vertical tab strip: the app menu on the left, then
 // tab search and the collapse toggle on the right. The space between them

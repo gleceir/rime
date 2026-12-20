@@ -77,4 +77,13 @@ MOVE_TO, 4, 14.25f,
 LINE_TO, 16, 14.25f)
 VECTOR_ICON_TEMPLATE_CC(kMenuRepList, kMenuIcon, {kMenuPath})
 
+// A plus, for the new tab button.
+VECTOR_ICON_REP_TEMPLATE(kAddPath, CANVAS_DIMENSIONS, 20,
+STROKE, 1.5f,
+MOVE_TO, 10, 4.5f,
+LINE_TO, 10, 15.5f,
+MOVE_TO, 4.5f, 10,
+LINE_TO, 15.5f, 10)
+VECTOR_ICON_TEMPLATE_CC(kAddRepList, kAddIcon, {kAddPath})
+
 }  // namespace rime

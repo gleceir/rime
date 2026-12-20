@@ -51,6 +51,19 @@ class SidebarAppMenuButton : public BrowserAppMenuButton {
   SidebarAppMenuButton& operator=(const SidebarAppMenuButton&) = delete;
   ~SidebarAppMenuButton() override = default;
 
+  // The icon follows the window's active state.
+  void AddedToWidget() override {
+    BrowserAppMenuButton::AddedToWidget();
+    paint_as_active_subscription_ =
+        GetWidget()->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
+            &SidebarAppMenuButton::UpdateIcon, base::Unretained(this)));
+  }
+
+  void RemovedFromWidget() override {
+    paint_as_active_subscription_ = {};
+    BrowserAppMenuButton::RemovedFromWidget();
+  }
+
   // BrowserAppMenuButton:
   void UpdateIcon() override {
     const ui::ImageModel model = ui::ImageModel::FromVectorIcon(
@@ -85,9 +98,75 @@ class SidebarAppMenuButton : public BrowserAppMenuButton {
                ? kColorTabForegroundInactiveFrameActive
                : kColorTabForegroundInactiveFrameInactive;
   }
+
+  base::CallbackListSubscription paint_as_active_subscription_;
 };
 
 BEGIN_METADATA(SidebarAppMenuButton)
+END_METADATA
+
+// Shows the tabs in the sidebar. Its icon follows the window's active state,
+// like the sidebar header's buttons.
+class ShowSidebarButton : public TopContainerButton {
+  METADATA_HEADER(ShowSidebarButton, TopContainerButton)
+
+ public:
+  explicit ShowSidebarButton(BrowserView* browser_view)
+      : browser_view_(browser_view) {
+    SetCallback(base::BindRepeating(&ShowSidebarButton::OnPressed,
+                                    base::Unretained(this)));
+    const std::u16string text =
+        l10n_util::GetStringUTF16(IDS_EXPAND_VERTICAL_TABS);
+    SetTooltipText(text);
+    GetViewAccessibility().SetName(text);
+  }
+  ShowSidebarButton(const ShowSidebarButton&) = delete;
+  ShowSidebarButton& operator=(const ShowSidebarButton&) = delete;
+  ~ShowSidebarButton() override = default;
+
+  // TopContainerButton:
+  void OnThemeChanged() override {
+    TopContainerButton::OnThemeChanged();
+    UpdateIconForState();
+  }
+
+  void AddedToWidget() override {
+    paint_as_active_subscription_ =
+        GetWidget()->RegisterPaintAsActiveChangedCallback(
+            base::BindRepeating(&ShowSidebarButton::UpdateIconForState,
+                                base::Unretained(this)));
+    UpdateIconForState();
+  }
+
+  void RemovedFromWidget() override { paint_as_active_subscription_ = {}; }
+
+ private:
+  void UpdateIconForState() {
+    const tabs::VerticalTabStripStateController* const controller =
+        tabs::VerticalTabStripStateController::From(browser_view_->browser());
+    UpdateIcon(ui::ImageModel::FromVectorIcon(
+        controller && controller->IsTabStripRightAligned() ? kSidebarRightIcon
+                                                           : kSidebarLeftIcon));
+  }
+
+  void OnPressed() {
+    tabs::VerticalTabStripStateController* const controller =
+        tabs::VerticalTabStripStateController::From(browser_view_->browser());
+    if (!controller) {
+      return;
+    }
+    // Show the sidebar too, in case it was hidden when the tabs left it.
+    if (controller->IsCollapsed()) {
+      controller->RequestCollapse(false);
+    }
+    controller->SetVerticalTabsEnabled(true);
+  }
+
+  const raw_ptr<BrowserView> browser_view_;
+  base::CallbackListSubscription paint_as_active_subscription_;
+};
+
+BEGIN_METADATA(ShowSidebarButton)
 END_METADATA
 
 bool IsHitInChild(views::View* parent,
@@ -103,6 +182,22 @@ bool IsHitInChild(views::View* parent,
 
 }  // namespace
 
+std::unique_ptr<BrowserAppMenuButton> CreateAsideAppMenuButton(
+    ToolbarView* toolbar) {
+  auto app_menu_button = std::make_unique<SidebarAppMenuButton>(toolbar);
+  app_menu_button->SetFlipCanvasOnPaintForRTLUI(true);
+  app_menu_button->GetViewAccessibility().SetName(
+      l10n_util::GetStringUTF16(IDS_ACCNAME_APP));
+  app_menu_button->SetTooltipText(
+      l10n_util::GetStringUTF16(IDS_APPMENU_TOOLTIP));
+  return app_menu_button;
+}
+
+std::unique_ptr<views::Button> CreateShowSidebarButton(
+    BrowserView* browser_view) {
+  return std::make_unique<ShowSidebarButton>(browser_view);
+}
+
 SidebarHeaderView::SidebarHeaderView(
     BrowserView* browser_view,
     tabs::VerticalTabStripStateController* state_controller)
@@ -114,13 +209,7 @@ SidebarHeaderView::SidebarHeaderView(
   // for, so the header shows only its right side.
   if (ToolbarView* toolbar = browser_view_->toolbar();
       toolbar && !features::IsWebUIAppMenuButtonEnabled()) {
-    auto app_menu_button = std::make_unique<SidebarAppMenuButton>(toolbar);
-    app_menu_button->SetFlipCanvasOnPaintForRTLUI(true);
-    app_menu_button->GetViewAccessibility().SetName(
-        l10n_util::GetStringUTF16(IDS_ACCNAME_APP));
-    app_menu_button->SetTooltipText(
-        l10n_util::GetStringUTF16(IDS_APPMENU_TOOLTIP));
-    app_menu_button_ = AddChildView(std::move(app_menu_button));
+    app_menu_button_ = AddChildView(CreateAsideAppMenuButton(toolbar));
   }
 
   tab_search_button_ = AddChildView(std::make_unique<TopContainerButton>());
