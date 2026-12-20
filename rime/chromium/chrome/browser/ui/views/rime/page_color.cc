@@ -91,10 +91,8 @@ constexpr ui::ColorId kSidebarColorIds[] = {
     // The sidebar outline and the new tab row.
     kColorToolbarContentAreaSeparator,
     kColorToolbarButtonIconDisabled,
-    // The focused address bar and its suggestions keep their own colors.
+    // The address bar at rest has no box of its own.
     kColorLocationBarBackground,
-    kColorOmniboxResultsBackground,
-    kColorOmniboxResultsBackgroundHovered,
     kColorSearchboxForeground,
     kColorSearchboxPlaceholder,
     kColorSearchboxResultsForeground,
@@ -160,6 +158,51 @@ void AddPageColorMixer(ui::ColorProvider* provider,
   mixer[kColorLocationBarBackgroundHovered] = {
       SkColorSetA(fg, color_utils::IsDark(bg) ? 0x1F : 0x14)};
   mixer[kColorLocationBarClearAllButtonIcon] = {icon};
+
+  // The focused address bar and its suggestions share one panel, a step away
+  // from the page color, as Aside's is. Colors that Chrome derives from these
+  // are set here too, since a later mixer does not reach them.
+  const SkColor panel = color_utils::AlphaBlend(
+      fg, bg, color_utils::IsDark(bg) ? SkAlpha{0x1A} : SkAlpha{0x12});
+  const SkColor panel_fg = GetPageColorForeground(panel);
+  const auto on_panel = [&](SkAlpha alpha) {
+    return color_utils::AlphaBlend(panel_fg, panel, alpha);
+  };
+  const SkColor panel_text = on_panel(0xF0);
+  const SkColor panel_dimmed = on_panel(0x99);
+  const SkColor panel_url = on_panel(0xB8);
+  const SkColor panel_icon = on_panel(0xCC);
+  const SkColor panel_hovered = on_panel(0x0F);
+  const SkColor panel_selected = on_panel(0x1C);
+  mixer[kColorOmniboxResultsBackground] = {panel};
+  mixer[kColorOmniboxResultsBackgroundIph] = {panel_hovered};
+  mixer[kColorOmniboxResultsBackgroundHovered] = {panel_hovered};
+  mixer[kColorOmniboxResultsBackgroundHoverOverlay] = {
+      SkColorSetA(panel_fg, 0x0F)};
+  mixer[kColorOmniboxResultsBackgroundSelected] = {panel_selected};
+  mixer[kColorOmniboxResultsTextSelected] = {panel_text};
+  mixer[kColorOmniboxResultsTextDimmed] = {panel_dimmed};
+  mixer[kColorOmniboxResultsTextDimmedSelected] = {panel_dimmed};
+  mixer[kColorOmniboxResultsUrl] = {panel_url};
+  mixer[kColorOmniboxResultsUrlSelected] = {panel_url};
+  mixer[kColorOmniboxResultsIcon] = {panel_icon};
+  mixer[kColorOmniboxResultsIconSelected] = {panel_icon};
+  mixer[kColorOmniboxResultsIconHovered] = {SkColorSetA(panel_icon, 0x21)};
+  mixer[kColorOmniboxResultsButtonBorder] = {on_panel(0x3A)};
+  mixer[kColorOmniboxResultsButtonIcon] = {panel_icon};
+  mixer[kColorOmniboxResultsButtonIconSelected] = {panel_icon};
+  mixer[kColorOmniboxResultsButtonInkDrop] = {panel_fg};
+  mixer[kColorOmniboxResultsButtonInkDropSelected] = {panel_fg};
+  mixer[kColorOmniboxResultsButtonInkDropRowHovered] = {
+      SkColorSetA(panel_fg, 0x14)};
+  mixer[kColorOmniboxResultsButtonInkDropSelectedRowHovered] = {
+      SkColorSetA(panel_fg, 0x24)};
+  mixer[kColorOmniboxResultsButtonInkDropRowSelected] = {
+      SkColorSetA(panel_fg, 0x14)};
+  mixer[kColorOmniboxResultsButtonInkDropSelectedRowSelected] = {
+      SkColorSetA(panel_fg, 0x24)};
+  mixer[kColorOmniboxKeywordSelected] = {panel_text};
+  mixer[kColorOmniboxKeywordSeparator] = {on_panel(0x3A)};
 
   for (const ui::ColorId id : kSidebarColorIds) {
     mixer[id] = {base->GetColor(id)};
