@@ -9,7 +9,6 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/helium/zen_mode_state.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
-#include "chrome/browser/ui/views/rime/page_color.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkRRect.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -106,14 +105,12 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
   canvas->sk_canvas()->drawDRRect(outer_rrect, inner_rrect, flags);
 
   if (!divider_bounds_.IsEmpty()) {
-    // On a toolbar in the page's color, the outline's color can vanish, so
-    // the divider is a faint line of the toolbar's own contrast color.
-    SkColor divider_color = border_color;
-    if (GetPageColor(GetWidget())) {
-      divider_color = color_utils::IsDark(panel_color)
-                          ? SkColorSetA(SK_ColorWHITE, 0x24)
-                          : SkColorSetA(SK_ColorBLACK, 0x1A);
-    }
+    // A faint line of the toolbar's own contrast color, so it shows on a
+    // toolbar in the page's color too. About half the outline's strength, as
+    // in Aside.
+    const SkColor divider_color = color_utils::IsDark(panel_color)
+                                      ? SkColorSetA(SK_ColorWHITE, 0x14)
+                                      : SkColorSetA(SK_ColorBLACK, 0x14);
     flags.setAntiAlias(false);
     canvas->FillRect(divider_bounds_, divider_color);
   }

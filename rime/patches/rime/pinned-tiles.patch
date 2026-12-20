@@ -121,7 +121,7 @@
  #include "chrome/browser/themes/theme_properties.h"
  #include "chrome/browser/ui/layout_constants.h"
  #include "chrome/browser/ui/views/frame/browser_frame_view.h"
-@@ -250,6 +251,9 @@
+@@ -267,6 +268,9 @@
  }
  
  SkScalar VerticalTabStyleViews::GetCornerRadius() const {

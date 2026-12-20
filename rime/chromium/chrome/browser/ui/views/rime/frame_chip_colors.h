@@ -37,10 +37,12 @@ SkColor GetFrameTabColor(const ui::ColorProvider& color_provider,
                          bool pinned,
                          float hover);
 
-// The hairline around a pinned tile, which keeps tiles apart from each other
-// and from the material. The selected tile's is a little stronger.
-SkColor GetPinnedTileEdgeColor(const ui::ColorProvider& color_provider,
-                               bool active);
+// The hairline inside a pinned tile or the active tab, as in Aside, which
+// keeps them apart from each other and from the material. The active pinned
+// tile's is a little stronger.
+SkColor GetTabEdgeColor(const ui::ColorProvider& color_provider,
+                        bool pinned,
+                        bool active);
 
 }  // namespace rime
 

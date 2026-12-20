@@ -9,6 +9,7 @@
 #include "base/strings/string_util.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/layout_constants.h"
+#include "chrome/browser/ui/views/rime/aside_icons.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -40,7 +41,7 @@ void CopyUrlButton::Update(const GURL& url, bool editing) {
 void CopyUrlButton::OnThemeChanged() {
   views::ImageButton::OnThemeChanged();
   views::SetImageFromVectorIconWithColor(
-      this, vector_icons::kLinkIcon,
+      this, kLinkIcon,
       {kColorLocationBarClearAllButtonIcon,
        kColorLocationBarClearAllButtonIconDisabled});
   SetBorder(views::CreateEmptyBorder(

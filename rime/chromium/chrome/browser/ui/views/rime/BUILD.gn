@@ -15,7 +15,10 @@ if (is_win) {
       ":window_backdrop_switches",
       "//skia",
     ]
-    deps = [ "//base" ]
+    deps = [
+      "//base",
+      "//ui/gfx",
+    ]
     libs = [ "dwmapi.lib" ]
   }
 }
@@ -48,6 +51,7 @@ source_set("copy_url_button") {
     "//ui/views",
   ]
   deps = [
+    ":aside_icons",
     "//base",
     "//chrome/app:generated_resources",
     "//chrome/browser/ui:layout_constants",
