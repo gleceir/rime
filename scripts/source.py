@@ -28,6 +28,7 @@ _PATCH_BIN = SOURCE_TREE / 'third_party/git/usr/bin/patch.exe'
 
 # Rime keeps its patches apart from Helium's so upstream merges don't conflict.
 RIME_PATCHES = ROOT_DIR / 'rime' / 'patches'
+RIME_RESOURCES = ROOT_DIR / 'rime' / 'resources'
 
 
 def fetch(tarball, arm, extractors):
@@ -140,3 +141,6 @@ def copy_resources():
                                (HELIUM_REPO / 'resources', 'helium_resources.txt')):
         generate_resources.generate_resources(resources / 'generate_resources.txt', resources)
         replace_resources.copy_resources(resources / listing, resources, SOURCE_TREE)
+    # Rime's branding goes over both. It's rendered ahead of time.
+    replace_resources.copy_resources(RIME_RESOURCES / 'rime_resources.txt', RIME_RESOURCES,
+                                     SOURCE_TREE)

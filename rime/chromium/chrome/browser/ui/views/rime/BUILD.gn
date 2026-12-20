@@ -24,6 +24,7 @@ source_set("frame_chip_colors") {
   sources = [
     "frame_chip_colors.cc",
     "frame_chip_colors.h",
+    "pinned_tile_style.h",
   ]
   public_deps = [ "//skia" ]
   deps = [

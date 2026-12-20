@@ -4,3 +4,6 @@ rime/acrylic-window.patch
 rime/frame-chips.patch
 rime/copy-url-button.patch
 rime/floating-url-bar.patch
+rime/favicon-fade.patch
+rime/pinned-tiles.patch
+rime/branding.patch
