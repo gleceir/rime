@@ -1,0 +1,50 @@
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+#ifndef CHROME_BROWSER_UI_VIEWS_RIME_PAGE_PANEL_BORDER_VIEW_H_
+#define CHROME_BROWSER_UI_VIEWS_RIME_PAGE_PANEL_BORDER_VIEW_H_
+
+#include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/gfx/geometry/rect.h"
+#include "ui/views/view.h"
+
+class BrowserView;
+
+namespace rime {
+
+// Whether the toolbar and the page form one rounded panel that floats in the
+// window beside a docked vertical tab strip, as in Aside. The frame asks this
+// to place the caption buttons inside the panel before the browser view lays
+// out, so it only looks at state, never at the layout.
+bool ShouldShowPagePanelCard(const BrowserView& browser_view);
+
+// Sits behind the page panel and is one border thickness bigger on every side.
+// It paints the outline that hugs the panel's rounded edge and the divider
+// that shows through the gap the layout leaves between the toolbar and the
+// page. It ignores events, so the margins around the panel stay window frame.
+class PagePanelBorderView : public views::View {
+  METADATA_HEADER(PagePanelBorderView, views::View)
+
+ public:
+  PagePanelBorderView();
+  PagePanelBorderView(const PagePanelBorderView&) = delete;
+  PagePanelBorderView& operator=(const PagePanelBorderView&) = delete;
+  ~PagePanelBorderView() override;
+
+  // The panel itself, in the parent's coordinates.
+  gfx::Rect GetPanelBounds() const;
+
+  // Sets the divider below the toolbar, in this view's coordinates. Empty for
+  // none.
+  void SetDividerBounds(const gfx::Rect& divider_bounds);
+
+  // views::View:
+  void OnPaint(gfx::Canvas* canvas) override;
+
+ private:
+  gfx::Rect divider_bounds_;
+};
+
+}  // namespace rime
+
+#endif  // CHROME_BROWSER_UI_VIEWS_RIME_PAGE_PANEL_BORDER_VIEW_H_

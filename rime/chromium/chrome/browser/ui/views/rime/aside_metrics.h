@@ -12,6 +12,14 @@ namespace rime {
 // The corner of the page panel where it meets the sidebar.
 inline constexpr int kPagePanelCornerRadius = 8;
 
+// Space between the page panel and the window edges, where the window
+// material shows through. There is none on the side that meets the sidebar.
+inline constexpr int kPagePanelMargin = 4;
+
+// The outline around the page panel, which is also the width of the divider
+// between the toolbar and the page.
+inline constexpr int kPagePanelBorderThickness = 1;
+
 }  // namespace rime
 
 #endif  // CHROME_BROWSER_UI_VIEWS_RIME_ASIDE_METRICS_H_
