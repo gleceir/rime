@@ -2,4 +2,5 @@
 /.gcs_entries
 __pycache__
 /resources/generated
-/assets
+/assets/*
+!/assets/rime-icon-flat.svg
