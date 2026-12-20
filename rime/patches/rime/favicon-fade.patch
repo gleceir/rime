@@ -1,0 +1,30 @@
+--- a/chrome/browser/ui/tabs/tab_data.cc
++++ b/chrome/browser/ui/tabs/tab_data.cc
+@@ -57,8 +57,10 @@
+   tab_data.alert_state = tab_alert_controller->GetAlertToShow();
+   tab_data.pinned = tab_interface->IsPinned();
+   tab_data.blocked = tab_interface->IsBlocked();
++  // Fade only tabs with no page loaded: hibernated or discarded tabs, and
++  // restored tabs that haven't been opened yet.
+   tab_data.should_dim_favicon =
+-      tab_data.should_show_discard_status ||
++      tab_interface->GetContents()->WasDiscarded() ||
+       IsRestoredTabPendingLoad(tab_interface->GetContents());
+ 
+   ThumbnailTabHelper* const thumbnail_tab_helper =
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -1307,8 +1307,12 @@
+     UpdateAccessibleName();
+   }
+ 
++  // The tab you're on never looks unloaded, even before it reloads.
++  tabs::TabData icon_data = tab_data_;
++  icon_data.should_dim_favicon =
++      icon_data.should_dim_favicon && !tab->IsActivated();
+   icon_->SetData(
+-      tab_data_,
++      icon_data,
+       collection_node_ &&
+           collection_node_->GetController()->CanPaintThrobberToLayer());
+   icon_->SetActiveState(tab->IsActivated());

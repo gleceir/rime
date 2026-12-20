@@ -1,0 +1,139 @@
+--- a/chrome/browser/ui/views/tabs/common/helium_pinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/helium_pinned_tab_container_view_vertical_layout.cc
+@@ -10,6 +10,7 @@
+ #include "base/numerics/safe_conversions.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
++#include "chrome/browser/ui/views/rime/pinned_tile_style.h"
+ #include "chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+@@ -40,10 +41,12 @@
+       (collapse_state != tabs::VerticalTabStripCollapseState::kExpanded ? 1.5f
+                                                                         : 1.0f),
+       static_cast<float>(num_children));
++  const int tile_height =
++      collapse_state == tabs::VerticalTabStripCollapseState::kExpanded
++          ? rime::kPinnedTileHeight
++          : GetLayoutConstant(LayoutConstant::kVerticalTabPinnedHeight);
+   const int min_height =
+-      base::ClampCeil(
+-          GetLayoutConstant(LayoutConstant::kVerticalTabPinnedHeight) *
+-          min_rows) +
++      base::ClampCeil(tile_height * min_rows) +
+       (min_rows > 1 ? PinnedTabContainerView::kTabPadding : 0) +
+       PinnedTabContainerView().GetInsets().height();
+   return gfx::Size(GetLayoutConstant(LayoutConstant::kVerticalTabMinWidth),
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.cc
+@@ -30,10 +30,6 @@
+ 
+ namespace {
+ 
+-// The outline around the pins of the vertical tab strip.
+-constexpr int kBorderThickness = 1;
+-constexpr int kBorderPadding = 2;
+-
+ std::unique_ptr<PinnedTabContainerView::LayoutManager>
+ CreatePinnedTabContainerViewLayout(TabStripOrientation orientation) {
+   if (orientation == TabStripOrientation::kVertical) {
+@@ -81,15 +77,8 @@
+                      base::Unretained(this)));
+ 
+   if (orientation_ == TabStripOrientation::kVertical) {
+-    // The pins are outlined like the contents of the window. The outline
+-    // follows the corners of the pins inside it.
+-    const int corner_radius =
+-        GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
+-        kBorderPadding + kBorderThickness;
+-    SetBorder(views::CreatePaddedBorder(
+-        views::CreateRoundedRectBorder(kBorderThickness, corner_radius,
+-                                       kColorToolbarContentAreaSeparator),
+-        gfx::Insets(kBorderPadding)));
++    // Each pinned tile has its own edge, as in Zen and Dia, so the group has
++    // no outline.
+ 
+     auto* state_controller =
+         collection_node_->GetController()->GetStateController();
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h
+@@ -58,7 +58,9 @@
+   friend class PinnedTabContainerViewVerticalLayout;
+   friend class PinnedTabContainerViewHorizontalLayout;
+ 
+-  static constexpr int kTabPadding = 2;
++  // Pinned tiles are spaced like Zen's Essentials. Matches
++  // rime::kPinnedTileGap.
++  static constexpr int kTabPadding = 6;
+ 
+   // The minimum width of a pin in the uncollapsed vertical tab strip.
+   static constexpr int kUncollapsedTabMinWidth = 42;
+--- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
+@@ -8,6 +8,7 @@
+ #include "chrome/browser/glic/browser_ui/tab_underline_view.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
++#include "chrome/browser/ui/views/rime/pinned_tile_style.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_view.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
+ #include "chrome/browser/ui/views/tabs/tab/alert_indicator_button.h"
+@@ -50,9 +51,14 @@
+     const views::SizeBounds& size_bounds) const {
+   const int width =
+       size_bounds.width().value_or(tabs::kVerticalTabStripUncollapsedMaxWidth);
+-  const int height = GetLayoutConstant(
+-      TabView().pinned_ ? LayoutConstant::kVerticalTabPinnedHeight
+-                        : LayoutConstant::kVerticalTabHeight);
++  // Pinned tiles are square in the collapsed sidebar and taller than a tab
++  // in the expanded one.
++  const int height =
++      TabView().pinned_
++          ? (TabView().collapsed_
++                 ? GetLayoutConstant(LayoutConstant::kVerticalTabPinnedHeight)
++                 : rime::kPinnedTileHeight)
++          : GetLayoutConstant(LayoutConstant::kVerticalTabHeight);
+   views::ProposedLayout layouts;
+   layouts.host_size = gfx::Size(width, height);
+ 
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -9,6 +9,7 @@
+ 
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/rime/frame_chip_colors.h"
++#include "chrome/browser/ui/views/rime/pinned_tile_style.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view.h"
+@@ -170,6 +171,20 @@
+   }
+   PaintTabOutline(canvas, fill_path, scale, selection_state,
+                   delegate_->GetView()->GetColorProvider());
++  // A hairline inside each pinned tile on the translucent frame. The path is
++  // clipped, so a double-width stroke leaves one pixel inside it.
++  if (delegate_->IsPinned() && !delegate_->IsSplit() &&
++      helium::ShouldUseNativeFrameMaterials(
++          delegate_->GetBrowserWindowInterface())) {
++    cc::PaintFlags edge;
++    edge.setAntiAlias(true);
++    edge.setStyle(cc::PaintFlags::kStroke_Style);
++    edge.setStrokeWidth(2 * scale);
++    edge.setColor(rime::GetPinnedTileEdgeColor(
++        *delegate_->GetView()->GetColorProvider(),
++        selection_state == TabStyle::TabSelectionState::kActive));
++    canvas->DrawPath(fill_path, edge);
++  }
+ 
+   if (fill_id.has_value() &&
+       (!helium::ShouldUseNativeFrameMaterials(
+@@ -250,6 +265,9 @@
+ }
+ 
+ SkScalar VerticalTabStyleViews::GetCornerRadius() const {
++  if (delegate_->IsPinned() && !delegate_->IsSplit()) {
++    return SkIntToScalar(rime::kPinnedTileCornerRadius);
++  }
+   return SkIntToScalar(
+       GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius) +
+       (delegate_->IsSplit() ? delegate_->GetView()->GetInsets().height() : 0));

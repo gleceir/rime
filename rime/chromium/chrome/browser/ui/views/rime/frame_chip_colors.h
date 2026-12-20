@@ -37,6 +37,11 @@ SkColor GetFrameTabColor(const ui::ColorProvider& color_provider,
                          bool pinned,
                          float hover);
 
+// The hairline around a pinned tile, which keeps tiles apart from each other
+// and from the material. The selected tile's is a little stronger.
+SkColor GetPinnedTileEdgeColor(const ui::ColorProvider& color_provider,
+                               bool active);
+
 }  // namespace rime
 
 #endif  // CHROME_BROWSER_UI_VIEWS_RIME_FRAME_CHIP_COLORS_H_

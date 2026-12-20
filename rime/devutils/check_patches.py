@@ -6,7 +6,8 @@ Checks that Rime's patches still apply on top of Helium.
 
 A full Chromium tree is far too big for a CI runner, so this extracts only
 the files that the Helium, Windows and Rime patch series touch, mounts each
-series' chromium/ directory, then applies every patch in build order.
+series' chromium/ directory, then applies every patch in build order. It
+also checks that every file Rime's branding replaces is still there.
 """
 
 import argparse
@@ -30,6 +31,10 @@ DEPS_INIS = (HELIUM_REPO / 'deps.ini', ROOT_DIR / 'downloads.ini')
 SERIES_DIRS = (HELIUM_REPO / 'patches', ROOT_DIR / 'patches', ROOT_DIR / 'rime' / 'patches')
 TARBALL_URL = 'https://tarballs.imput.net/chromium-{v}/chromium-{v}-{kind}.tar.zst'
 _PATH_RE = re.compile(r'^(?:---|\+\+\+) [ab]/(\S+)', re.M)
+RIME_RESOURCES = ROOT_DIR / 'rime' / 'resources' / 'rime_resources.txt'
+# Resource manifests copied before Rime's, which may create files of their own.
+UPSTREAM_RESOURCES = (ROOT_DIR / 'resources' / 'platform_resources.txt',
+                      HELIUM_REPO / 'resources' / 'helium_resources.txt')
 
 
 def series_patches(series_dir):
@@ -47,6 +52,16 @@ def touched_paths():
         for patch in series_patches(series_dir):
             paths.update(_PATH_RE.findall(patch.read_text(encoding='utf-8', errors='replace')))
     return sorted(paths - provided - {'dev/null'})
+
+
+def resource_targets(listing):
+    """Files in the tree that a resource manifest writes."""
+    targets = []
+    for line in listing.read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if line and not line.startswith('#'):
+            targets.append(line.split()[1])
+    return targets
 
 
 def decompressor(tarball):
@@ -96,8 +111,10 @@ def main():
     args = parser.parse_args()
 
     version = (HELIUM_REPO / 'chromium_version.txt').read_text().strip()
-    members = touched_paths()
-    print(f'Chromium {version}: {len(members)} files touched by patches')
+    targets = resource_targets(RIME_RESOURCES)
+    upstream_targets = {t for listing in UPSTREAM_RESOURCES for t in resource_targets(listing)}
+    members = sorted(set(touched_paths()) | set(targets))
+    print(f'Chromium {version}: {len(members)} files touched by patches and branding')
 
     with tempfile.TemporaryDirectory() as tmp:
         tree = Path(tmp) / 'src'
@@ -114,6 +131,12 @@ def main():
         if not (tree / 'chrome' / 'BUILD.gn').exists():
             sys.exit('error: extracted none of the files the patches need')
         unpack_deps(members, args.cache, tree)
+
+        missing = [t for t in targets if not (tree / t).exists() and t not in upstream_targets]
+        for target in missing:
+            print(f'::error::{target}, which Rime\'s branding replaces, no longer exists')
+        if missing:
+            return 1
 
         for series_dir in SERIES_DIRS:
             try:
