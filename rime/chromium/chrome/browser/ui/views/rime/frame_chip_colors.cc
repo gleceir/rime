@@ -89,4 +89,20 @@ SkColor GetTabEdgeColor(const ui::ColorProvider& color_provider,
   return SkColorSetA(SK_ColorBLACK, !pinned ? 0x0F : active ? 0x1F : 0x12);
 }
 
+SkColor GetFrameTabTitleColor(const ui::ColorProvider& color_provider,
+                              bool active,
+                              bool hovered) {
+  const bool dark =
+      color_utils::IsDark(color_provider.GetColor(ui::kColorFrameActive));
+  const SkColor active_color =
+      dark ? SkColorSetRGB(0xFA, 0xFA, 0xFA) : SkColorSetRGB(0x0F, 0x0F, 0x0F);
+  if (active) {
+    return active_color;
+  }
+  const SkColor inactive_color =
+      dark ? SkColorSetRGB(0xAF, 0xAF, 0xAF) : SkColorSetRGB(0x60, 0x60, 0x60);
+  return hovered ? color_utils::AlphaBlend(active_color, inactive_color, 0.5f)
+                 : inactive_color;
+}
+
 }  // namespace rime

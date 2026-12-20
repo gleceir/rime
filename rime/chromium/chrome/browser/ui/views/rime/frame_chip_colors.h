@@ -44,6 +44,13 @@ SkColor GetTabEdgeColor(const ui::ColorProvider& color_provider,
                         bool pinned,
                         bool active);
 
+// The title color of a tab in the sidebar, as in Aside: the active tab is
+// near white (near black on light frames) and the others are dimmer. Hovered
+// tabs sit between the two.
+SkColor GetFrameTabTitleColor(const ui::ColorProvider& color_provider,
+                              bool active,
+                              bool hovered);
+
 }  // namespace rime
 
 #endif  // CHROME_BROWSER_UI_VIEWS_RIME_FRAME_CHIP_COLORS_H_

@@ -1,3 +1,99 @@
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -1865,8 +1865,8 @@
+       <message name="IDS_SHORTCUT_COMMAND_DUPLICATE_TAB" desc="Command name shown on the Settings shortcuts page for duplicating the current tab.">
+         Duplicate tab
+       </message>
+-      <message name="IDS_SHORTCUT_COMMAND_SWITCH_TO_CLASSIC_LAYOUT" desc="Command name shown on the Settings shortcuts page for switching to the Classic browser layout.">
+-        Switch to Classic layout
++      <message name="IDS_SHORTCUT_COMMAND_SWITCH_TO_CLASSIC_LAYOUT" desc="Command name shown on the Settings shortcuts page for switching to the Horizontal browser layout.">
++        Switch to Horizontal layout
+       </message>
+       <message name="IDS_SHORTCUT_COMMAND_SWITCH_TO_DYNAMIC_LAYOUT" desc="Command name shown on the Settings shortcuts page for switching to the Dynamic browser layout.">
+         Switch to Dynamic layout
+@@ -10136,8 +10136,8 @@
+           <message name="IDS_BROWSER_LAYOUT_MENU" desc="In Title Case: The submenu for browser layout options.">
+             Browser Layout
+           </message>
+-          <message name="IDS_BROWSER_LAYOUT_CLASSIC" desc="In Title Case: Option for classic layout.">
+-            Classic
++          <message name="IDS_BROWSER_LAYOUT_CLASSIC" desc="In Title Case: Option for horizontal layout.">
++            Horizontal
+           </message>
+           <message name="IDS_BROWSER_LAYOUT_DYNAMIC" desc="In Title Case: Option for dynamic layout.">
+             Dynamic
+@@ -10156,8 +10156,8 @@
+           <message name="IDS_BROWSER_LAYOUT_MENU" desc="The submenu for browser layout options.">
+             Browser layout
+           </message>
+-          <message name="IDS_BROWSER_LAYOUT_CLASSIC" desc="Option for classic layout.">
+-            Classic
++          <message name="IDS_BROWSER_LAYOUT_CLASSIC" desc="Option for horizontal layout.">
++            Horizontal
+           </message>
+           <message name="IDS_BROWSER_LAYOUT_DYNAMIC" desc="Option for dynamic layout.">
+             Dynamic
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -363,8 +363,8 @@
+     <message name="IDS_SETTINGS_BROWSER_LAYOUT" desc="Accessibility label for the browser layout picker that controls how the browser UI is displayed.">
+       Browser layout
+     </message>
+-    <message name="IDS_SETTINGS_BROWSER_LAYOUT_CLASSIC" desc="Classic option in the browser layout picker.">
+-      Classic
++    <message name="IDS_SETTINGS_BROWSER_LAYOUT_CLASSIC" desc="Horizontal option in the browser layout picker.">
++      Horizontal
+     </message>
+     <message name="IDS_SETTINGS_BROWSER_LAYOUT_DYNAMIC" desc="Dynamic option in the browser layout picker.">
+       Dynamic
+--- a/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
+@@ -52,7 +52,6 @@
+       label="$i18n{showVerticalTabsExpandOnHover}">
+   </settings-toggle-button>
+   <settings-toggle-button class="hr"
+-      ?hidden="${!this.showCenteredLocationBarSetting_()}"
+       pref-key="helium.browser.centered_location_bar"
+       label="$i18n{centeredLocationBar}">
+   </settings-toggle-button>
+--- a/chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
+@@ -76,6 +76,7 @@
+     {value: 2, name: loadTimeData.getString('urlBarFloatModeNormal')},
+   ];
+ 
++  // Rime: only horizontal (the classic value) and vertical are offered.
+   protected accessor browserLayoutOptions_: BrowserLayoutOption[] = [
+     {
+       value: BrowserLayout.CLASSIC,
+@@ -83,16 +84,6 @@
+       preview: 'classic',
+     },
+     {
+-      value: BrowserLayout.DYNAMIC,
+-      name: loadTimeData.getString('browserLayoutDynamic'),
+-      preview: 'dynamic',
+-    },
+-    {
+-      value: BrowserLayout.COMPACT,
+-      name: loadTimeData.getString('browserLayoutCompact'),
+-      preview: 'compact',
+-    },
+-    {
+       value: BrowserLayout.VERTICAL,
+       name: loadTimeData.getString('browserLayoutVertical'),
+       preview: 'vertical',
+@@ -125,10 +116,6 @@
+     return !!this.zenModePref_?.value &&
+         !this.zenModeSidebarPinnedPref_?.value;
+   }
+-
+-  protected showCenteredLocationBarSetting_(): boolean {
+-    return this.browserLayoutPref_?.value !== BrowserLayout.COMPACT;
+-  }
+ }
+ 
+ declare global {
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -1,5423 +1,5424 @@
@@ -10848,6 +10944,34 @@
 +          /*is_pinnable=*/false)
 +          .Build());
 +}
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -917,11 +917,10 @@
+     case IDC_BROWSER_LAYOUT_CLASSIC:
+       SetBrowserLayout(browser_, HeliumLayoutType::kClassic);
+       break;
++    // Rime: compact and dynamic layouts were removed.
+     case IDC_BROWSER_LAYOUT_DYNAMIC:
+-      SetBrowserLayout(browser_, HeliumLayoutType::kDynamic);
+-      break;
+     case IDC_BROWSER_LAYOUT_COMPACT:
+-      SetBrowserLayout(browser_, HeliumLayoutType::kCompact);
++      SetBrowserLayout(browser_, HeliumLayoutType::kClassic);
+       break;
+     case IDC_BROWSER_LAYOUT_VERTICAL:
+       SetBrowserLayout(browser_, HeliumLayoutType::kVertical);
+@@ -1934,8 +1933,9 @@
+   // Helium layout menu
+   command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_MENU, true);
+   command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_CLASSIC, true);
+-  command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_DYNAMIC, true);
+-  command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_COMPACT, true);
++  // Rime: compact and dynamic layouts were removed.
++  command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_DYNAMIC, false);
++  command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_COMPACT, false);
+   command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_VERTICAL, true);
+   command_updater_->UpdateCommandEnabled(IDC_BROWSER_LAYOUT_VERTICAL_RIGHT,
+                                          true);
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
 @@ -1,3293 +1,3293 @@
@@ -17437,6 +17561,18 @@
 +}
 +
 +}  // namespace chrome
+--- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
++++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
+@@ -344,8 +344,7 @@
+   commands.push_back(IDC_SHOW_MANAGEMENT_PAGE);
+   commands.push_back(IDC_PERFORMANCE);
+   commands.push_back(IDC_BROWSER_LAYOUT_CLASSIC);
+-  commands.push_back(IDC_BROWSER_LAYOUT_DYNAMIC);
+-  commands.push_back(IDC_BROWSER_LAYOUT_COMPACT);
++  // Rime: dynamic and compact layouts were removed.
+   commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
+   commands.push_back(IDC_TOGGLE_ZEN_MODE);
+   commands.push_back(IDC_OPTIONS);
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
 @@ -141,7 +141,8 @@
@@ -17459,6 +17595,47 @@
 +  registry->RegisterBooleanPref(prefs::kHeliumMinimalLocationBar, true);
  
    registry->RegisterBooleanPref(prefs::kHeliumShowProgressBar, true);
+ 
+--- a/chrome/browser/ui/helium/helium_layout_state_controller.cc
++++ b/chrome/browser/ui/helium/helium_layout_state_controller.cc
+@@ -19,6 +19,15 @@
+     : pref_service_(pref_service),
+       scoped_unowned_user_data_(browser_window->GetUnownedUserDataHost(),
+                                 *this) {
++  // Rime: compact and dynamic layouts are gone; move those users to the
++  // horizontal (classic) layout.
++  const int stored_layout = pref_service_->GetInteger(prefs::kHeliumLayout);
++  if (stored_layout == std::to_underlying(HeliumLayoutType::kCompact) ||
++      stored_layout == std::to_underlying(HeliumLayoutType::kDynamic)) {
++    pref_service_->SetInteger(prefs::kHeliumLayout,
++                              std::to_underlying(HeliumLayoutType::kClassic));
++  }
++
+   pref_change_registrar_.Init(pref_service_);
+ 
+   pref_change_registrar_.AddMultiple(
+@@ -56,6 +65,10 @@
+ }
+ 
+ void HeliumLayoutStateController::SetBrowserLayout(HeliumLayoutType layout) {
++  // Rime: only horizontal and vertical layouts exist.
++  if (layout != HeliumLayoutType::kVertical) {
++    layout = HeliumLayoutType::kClassic;
++  }
+   pref_service_->SetInteger(prefs::kHeliumLayout, std::to_underlying(layout));
+ }
+ 
+@@ -67,6 +80,11 @@
+     return HeliumLayoutType::kClassic;
+   }
+ 
++  // Rime: compact and dynamic render as the horizontal layout.
++  if (layout_value != std::to_underlying(HeliumLayoutType::kVertical)) {
++    return HeliumLayoutType::kClassic;
++  }
++
+   return static_cast<HeliumLayoutType>(layout_value);
+ }
  
 --- a/chrome/browser/ui/layout_constants.cc
 +++ b/chrome/browser/ui/layout_constants.cc
@@ -17497,6 +17674,14 @@
      }
  
      case WEBUI_TAB_STRIP_TOOLBAR_INTERIOR_MARGIN:
+@@ -325,5 +330,6 @@
+ }
+ 
+ int GetVerticalTabStripDefaultUncollapsedWidth() {
+-  return IsSpaciousUiDensity() ? 220 : 200;
++  // Rime: a wider sidebar, like Aside's.
++  return 280;
+ }
 --- a/chrome/browser/ui/tabs/tab_style.cc
 +++ b/chrome/browser/ui/tabs/tab_style.cc
 @@ -68,7 +68,8 @@
@@ -17511,215 +17696,51 @@
                                      GetContentsInsets().right();
 --- a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
 +++ b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
-@@ -1,430 +1,412 @@
--// Copyright 2026 The Chromium Authors
--// Use of this source code is governed by a BSD-style license that can be
--// found in the LICENSE file.
--
--#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.h"
--
--#include <optional>
--
--#include "base/i18n/rtl.h"
--#include "base/metrics/user_metrics.h"
--#include "base/metrics/user_metrics_action.h"
--#include "base/strings/string_number_conversions.h"
--#include "base/strings/to_string.h"
--#include "base/timer/timer.h"
--#include "chrome/app/vector_icons/vector_icons.h"
--#include "chrome/browser/profiles/profile.h"
--#include "chrome/browser/sessions/session_service.h"
--#include "chrome/browser/sessions/session_service_factory.h"
--#include "chrome/browser/ui/actions/actions_util.h"
--#include "chrome/browser/ui/actions/chrome_action_id.h"
--#include "chrome/browser/ui/browser_element_identifiers.h"
--#include "chrome/browser/ui/browser_window/public/browser_window_features.h"
--#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
--#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
--#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
--#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
--#include "chrome/browser/ui/toasts/api/toast_id.h"
--#include "chrome/browser/ui/toasts/toast_controller.h"
--#include "chrome/browser/ui/user_education/browser_user_education_interface.h"
--#include "chrome/browser/ui/views/interaction/browser_elements_views.h"
--#include "chrome/common/pref_names.h"
--#include "chrome/grit/generated_resources.h"
--#include "components/feature_engagement/public/feature_constants.h"
--#include "components/prefs/pref_notifier_impl.h"
--#include "components/prefs/pref_service.h"
--#include "components/sessions/core/session_id.h"
--#include "ui/actions/actions.h"
--#include "ui/base/accelerators/accelerator.h"
--#include "ui/base/l10n/l10n_util.h"
--#include "ui/base/ui_base_features.h"
--#include "ui/views/vector_icons.h"
--
--namespace tabs {
--
--VerticalTabStripStateControllerImpl::VerticalTabStripStateControllerImpl(
--    BrowserWindowInterface& browser_window,
--    PrefService* pref_service,
--    actions::ActionItem* root_action_item,
--    SessionService* session_service,
--    SessionID session_id,
--    std::optional<bool> restored_state_collapsed,
--    std::optional<int> restored_state_uncollapsed_width)
--    : VerticalTabStripStateController(browser_window),
--      pref_service_(pref_service),
--      root_action_item_(root_action_item),
--      session_service_(session_service),
--      session_id_(session_id),
--      browser_window_(browser_window) {
--  pref_change_registrar_.Init(pref_service_);
--
--  is_vertical_tabs_enabled_ =
--      pref_service_->GetInteger(prefs::kHeliumLayout) ==
--      std::to_underlying(HeliumLayoutType::kVertical);
--
--  pref_change_registrar_.AddMultiple(
--      {prefs::kHeliumLayout, prefs::kHeliumVerticalRightAligned},
--      base::BindRepeating(&VerticalTabStripStateControllerImpl::OnModeChanged,
--                          base::Unretained(this)));
--
--  is_expand_on_hover_enabled_ =
--      pref_service_->GetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled);
--
--  pref_change_registrar_.Add(
--      prefs::kVerticalTabsExpandOnHoverEnabled,
--      base::BindRepeating(
--          &VerticalTabStripStateControllerImpl::OnExpandOnHoverEnabledChanged,
--          base::Unretained(this)));
--
--  if (restored_state_collapsed.has_value()) {
--    SetCollapsed(restored_state_collapsed.value());
--  }
--  if (restored_state_uncollapsed_width.has_value()) {
+@@ -80,7 +80,12 @@
+     SetCollapsed(restored_state_collapsed.value());
+   }
+   if (restored_state_uncollapsed_width.has_value()) {
 -    SetUncollapsedWidth(restored_state_uncollapsed_width.value());
--  }
--
--  UpdateCollapseActionItem();
--
--  // Observe active browser to update most recently used vertical tabs pref
--  // accordingly.
--  did_become_active_subscription_ =
--      browser_window_->RegisterDidBecomeActive(base::BindRepeating(
--          &VerticalTabStripStateControllerImpl::OnDidBecomeActive,
--          base::Unretained(this)));
--
--  if (session_service_) {
--    session_service_->AddObserver(this);
--
--    bool is_browser_ready = false;
--    GlobalBrowserCollection::GetInstance()->ForEach(
--        [&is_browser_ready, this](BrowserWindowInterface* browser) {
--          if (browser->GetSessionID() == session_id_) {
--            is_browser_ready = true;
--          }
--          return !is_browser_ready;
--        });
--
--    if (!is_browser_ready) {
--      browser_collection_observation_.Observe(
--          GlobalBrowserCollection::GetInstance());
--    }
--  }
--
--  // Wait before attempting to show the expand on hover IPH on startup. This is
--  // an anti-pattern and is generally discouraged for snooze promos.
--  if (base::SequencedTaskRunner::HasCurrentDefault()) {
--    expand_on_hover_iph_collapse_timer_.Start(
--        FROM_HERE, base::Minutes(10),
--        base::BindOnce(
--            &VerticalTabStripStateControllerImpl::MaybeShowExpandOnHoverIPH,
--            base::Unretained(this)));
--  }
--}
--
--VerticalTabStripStateControllerImpl::~VerticalTabStripStateControllerImpl() {
--  if (session_service_) {
--    session_service_->RemoveObserver(this);
--    session_service_ = nullptr;
--  }
--
--  // Prevent dangling pointer.
--  if (delegate_) {
--    delegate_->SetCollapsedStateUpdatedCallback(base::DoNothing());
--  }
--}
--
--class VerticalTabStripStateControllerImpl::ScopedEnableStateLockImpl
--    : public VerticalTabStripStateController::ScopedEnableStateLock {
-- public:
--  explicit ScopedEnableStateLockImpl(
--      VerticalTabStripStateControllerImpl& controller)
--      : controller_(controller) {
--    controller_->OnLockCreated();
--  }
--
--  ~ScopedEnableStateLockImpl() override { controller_->OnLockDestroyed(); }
--
-- private:
--  const raw_ref<VerticalTabStripStateControllerImpl> controller_;
--};
--
--std::unique_ptr<VerticalTabStripStateControllerImpl::ScopedEnableStateLock>
--VerticalTabStripStateControllerImpl::GetEnableStateLock() {
--  return std::make_unique<ScopedEnableStateLockImpl>(*this);
--}
--
--void VerticalTabStripStateControllerImpl::SetDelegate(Delegate* delegate) {
--  delegate_ = delegate;
--  if (delegate_) {
++    int width = restored_state_uncollapsed_width.value();
++    // Rime: widths left at the old 200/220 default move to the new default.
++    if (width == 200 || width == 220) {
++      width = GetVerticalTabStripDefaultUncollapsedWidth();
++    }
++    SetUncollapsedWidth(width);
+   }
+ 
+   UpdateCollapseActionItem();
+@@ -156,9 +161,9 @@
+ void VerticalTabStripStateControllerImpl::SetDelegate(Delegate* delegate) {
+   delegate_ = delegate;
+   if (delegate_) {
 -    delegate_->SetCollapsedStateUpdatedCallback(
 -        base::BindRepeating(&VerticalTabStripStateControllerImpl::SetCollapsed,
 -                            base::Unretained(this)));
--  }
--}
--
--bool VerticalTabStripStateControllerImpl::ShouldDisplayVerticalTabs() const {
--  return is_vertical_tabs_enabled_;
--}
--
--void VerticalTabStripStateControllerImpl::SetVerticalTabsEnabled(bool enabled) {
--  // If the user already has a pending mode switch, but tries to change tab
--  // strip mode again, ensure the toast is displayed.
--  if (enable_state_lock_count_ > 0 && enabled != is_vertical_tabs_enabled_ &&
--      (pref_service_->GetInteger(prefs::kHeliumLayout) ==
--       std::to_underlying(HeliumLayoutType::kVertical)) == enabled) {
--    MaybeShowDelayedToast(enabled);
--    return;
--  }
--  NotifyModeWillChange();
--  HeliumLayoutType layout =
--      enabled ? HeliumLayoutType::kVertical : HeliumLayoutType::kClassic;
--  pref_service_->SetInteger(prefs::kHeliumLayout, std::to_underlying(layout));
--}
--
--bool VerticalTabStripStateControllerImpl::IsTabStripRightAligned() const {
--  return pref_service_->GetBoolean(prefs::kHeliumVerticalRightAligned);
--}
--
--void VerticalTabStripStateControllerImpl::SetTabStripRightAligned(
--    bool right_aligned) {
--  pref_service_->SetBoolean(prefs::kHeliumVerticalRightAligned, right_aligned);
--}
--
--bool VerticalTabStripStateControllerImpl::IsCollapsed() const {
--  return state_.collapsed;
--}
--
--VerticalTabStripCollapseState
--VerticalTabStripStateControllerImpl::GetCollapseState() const {
++    // Rime: the strip never animates to a compact width, so its animation
++    // ends must not change whether the sidebar is hidden.
++    delegate_->SetCollapsedStateUpdatedCallback(base::DoNothing());
+   }
+ }
+ 
+@@ -196,35 +201,17 @@
+ 
+ VerticalTabStripCollapseState
+ VerticalTabStripStateControllerImpl::GetCollapseState() const {
 -  if (IsCollapsed()) {
 -    return VerticalTabStripCollapseState::kCollapsed;
 -  }
 -  if (delegate_ && delegate_->IsCollapsing()) {
 -    return VerticalTabStripCollapseState::kCollapsing;
 -  }
--  return VerticalTabStripCollapseState::kExpanded;
--}
--
--void VerticalTabStripStateControllerImpl::RequestCollapse(bool collapse) {
++  // Rime: collapsing hides the sidebar, as in Aside, rather than shrinking it
++  // to an icon strip. Whatever is shown of it is laid out expanded, so views
++  // that size themselves by this state always see it expanded. IsCollapsed()
++  // still tells whether the sidebar is hidden.
+   return VerticalTabStripCollapseState::kExpanded;
+ }
+ 
+ void VerticalTabStripStateControllerImpl::RequestCollapse(bool collapse) {
 -  if (!delegate_) {
 -    return;
 -  }
@@ -17739,621 +17760,40 @@
 -            &VerticalTabStripStateControllerImpl::MaybeShowExpandOnHoverIPH,
 -            base::Unretained(this)));
 -  }
--}
--
--int VerticalTabStripStateControllerImpl::GetUncollapsedWidth() const {
--  return state_.uncollapsed_width;
--}
--
--void VerticalTabStripStateControllerImpl::SetUncollapsedWidth(int width) {
--  if (state_.uncollapsed_width != width) {
--    state_.uncollapsed_width = width;
--    NotifyCollapseChanged();
--  }
--}
--
--bool VerticalTabStripStateControllerImpl::IsExpandOnHoverEnabled() const {
--  return is_expand_on_hover_enabled_;
--}
--
--void VerticalTabStripStateControllerImpl::SetExpandOnHoverEnabled(
--    bool enabled) {
--  pref_service_->SetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled, enabled);
--}
--
--bool VerticalTabStripStateControllerImpl::IsResizing() const {
--  return is_resizing_;
--}
--
--void VerticalTabStripStateControllerImpl::SetIsResizing(bool is_resizing) {
--  if (is_resizing_ == is_resizing) {
--    return;
--  }
--  is_resizing_ = is_resizing;
--  NotifyResizingChanged(is_resizing_);
--}
--
--const VerticalTabStripState& VerticalTabStripStateControllerImpl::GetState()
--    const {
--  return state_;
--}
--
--void VerticalTabStripStateControllerImpl::NotifyCollapseChanged() {
--  VerticalTabStripStateController::NotifyCollapseChanged(GetCollapseState());
--  UpdateCollapseActionItem();
--  UpdateSessionService();
--  UpdatePrefService();
--}
--
--void VerticalTabStripStateControllerImpl::OnModeChanged() {
--  const bool new_enabled =
--      pref_service_->GetInteger(prefs::kHeliumLayout) ==
--      std::to_underlying(HeliumLayoutType::kVertical);
--  if (enable_state_lock_count_ > 0) {
--    if (new_enabled != is_vertical_tabs_enabled_) {
--      MaybeShowDelayedToast(new_enabled);
--    }
--    mode_changed_while_locked_ = true;
--    return;
--  }
--
--  is_vertical_tabs_enabled_ = new_enabled;
--
--  NotifyModeChanged();
--  UpdateCollapseActionItem();
--}
--
--void VerticalTabStripStateControllerImpl::OnExpandOnHoverEnabledChanged() {
--  is_expand_on_hover_enabled_ =
--      pref_service_->GetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled);
--  if (is_expand_on_hover_enabled_) {
--    base::RecordAction(
--        base::UserMetricsAction("VerticalTabs_ExpandOnHover_Enabled"));
--  } else {
--    base::RecordAction(
--        base::UserMetricsAction("VerticalTabs_ExpandOnHover_Disabled"));
--  }
--  NotifyExpandOnHoverEnabledChanged(is_expand_on_hover_enabled_);
--}
--
--void VerticalTabStripStateControllerImpl::SetCollapsed(bool collapsed) {
--  if (state_.collapsed != collapsed) {
--    state_.collapsed = collapsed;
--    NotifyCollapseChanged();
--    if (auto* browser_element_views =
--            BrowserElementsViews::From(&*browser_window_);
--        collapsed && browser_element_views) {
--      browser_element_views->NotifyEvent(
--          kTabStripRegionElementId, kVerticalTabStripCollapsedCustomEventId);
--    }
--  }
--}
--
--void VerticalTabStripStateControllerImpl::OnLockCreated() {
--  enable_state_lock_count_++;
--}
--
--void VerticalTabStripStateControllerImpl::OnLockDestroyed() {
--  CHECK_GT(enable_state_lock_count_, 0);
--  enable_state_lock_count_--;
--
--  if (enable_state_lock_count_ == 0 && mode_changed_while_locked_) {
--    mode_changed_while_locked_ = false;
--    is_vertical_tabs_enabled_ =
--        pref_service_->GetInteger(prefs::kHeliumLayout) ==
--        std::to_underlying(HeliumLayoutType::kVertical);
--    NotifyModeChanged();
--    UpdateCollapseActionItem();
--  }
--}
--
--void VerticalTabStripStateControllerImpl::UpdateSessionService() {
--  if (session_service_ && !browser_collection_observation_.IsObserving()) {
--    session_service_->AddWindowExtraData(session_id_, kCollapsedKey,
--                                         base::ToString(state_.collapsed));
--    session_service_->AddWindowExtraData(
--        session_id_, kUncollapsedWidthKey,
--        base::NumberToString(state_.uncollapsed_width));
--  }
--}
--
--void VerticalTabStripStateControllerImpl::UpdatePrefService() {
--  if (pref_service_) {
--    pref_service_->SetBoolean(prefs::kVerticalTabsCollapsedState,
--                              state_.collapsed);
--    pref_service_->SetInteger(prefs::kVerticalTabsUncollapsedWidth,
--                              state_.uncollapsed_width);
--  }
--}
--
--void VerticalTabStripStateControllerImpl::UpdateCollapseActionItem() {
--  const bool is_collapsed =
--      GetCollapseState() != VerticalTabStripCollapseState::kExpanded;
--  const bool should_flip_icon_direction =
--      base::i18n::IsRTL() != IsTabStripRightAligned();
--
--  const gfx::VectorIcon& icon = (is_collapsed == should_flip_icon_direction)
--                                    ? features::IsRoundedIconsEnabled()
--                                          ? views::kMenuOpenIcon
--                                          : views::kMenuOpenOldIcon
--                                    : views::kMenuCloseCustomIcon;
--
--  const auto& text =
--      is_collapsed ? IDS_EXPAND_VERTICAL_TABS : IDS_COLLAPSE_VERTICAL_TABS;
--
--  const int tooltip_id = is_collapsed ? IDS_EXPAND_VERTICAL_TABS_TOOLTIP
--                                      : IDS_COLLAPSE_VERTICAL_TABS_TOOLTIP;
--
--  actions::ActionItem* collapse_action =
--      actions::ActionManager::Get().FindAction(kActionToggleCollapseVertical,
--                                               root_action_item_);
--  if (collapse_action) {
--    collapse_action->SetImage(
--        ui::ImageModel::FromVectorIcon(icon, ui::kColorIcon));
--    collapse_action->SetText(
--        chrome::GetCleanText(l10n_util::GetStringUTF16(text)));
--
--    ui::Accelerator accelerator = collapse_action->GetAccelerator();
--    const std::u16string shortcut_text = accelerator.GetShortcutText();
--    const std::u16string tooltip_text =
--        shortcut_text.empty()
--            ? chrome::GetCleanText(l10n_util::GetStringUTF16(text))
--            : chrome::GetCleanText(
--                  l10n_util::GetStringFUTF16(tooltip_id, shortcut_text));
--    collapse_action->SetTooltipText(tooltip_text);
--
--    collapse_action->SetEnabled(ShouldDisplayVerticalTabs());
--  }
--}
--
--void VerticalTabStripStateControllerImpl::OnDidBecomeActive(
--    BrowserWindowInterface* browser) {
--  UpdatePrefService();
--}
--
--void VerticalTabStripStateControllerImpl::OnDestroying(
--    SessionServiceBase* service) {
--  if (service == session_service_) {
--    session_service_->RemoveObserver(this);
--    session_service_ = nullptr;
--  }
--}
--
--void VerticalTabStripStateControllerImpl::OnBrowserCreated(
--    BrowserWindowInterface* browser) {
--  if (browser == &*browser_window_) {
--    browser_collection_observation_.Reset();
--    UpdateSessionService();
--    UpdatePrefService();
--  }
--}
--
--void VerticalTabStripStateControllerImpl::MaybeShowExpandOnHoverIPH() {}
--
--void VerticalTabStripStateControllerImpl::MaybeShowDelayedToast(
--    bool new_enabled) {
--  ToastController* const toast_controller =
--      ToastController::From(&*browser_window_);
--  if (toast_controller) {
--    toast_controller->MaybeShowToast(
--        ToastParams(new_enabled ? ToastId::kTabStripSwitchDelayedVertical
--                                : ToastId::kTabStripSwitchDelayedHorizontal));
--  }
--}
--
--}  // namespace tabs
-+// Copyright 2026 The Chromium Authors
-+// Use of this source code is governed by a BSD-style license that can be
-+// found in the LICENSE file.
-+
-+#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.h"
-+
-+#include <optional>
-+
-+#include "base/i18n/rtl.h"
-+#include "base/metrics/user_metrics.h"
-+#include "base/metrics/user_metrics_action.h"
-+#include "base/strings/string_number_conversions.h"
-+#include "base/strings/to_string.h"
-+#include "base/timer/timer.h"
-+#include "chrome/app/vector_icons/vector_icons.h"
-+#include "chrome/browser/profiles/profile.h"
-+#include "chrome/browser/sessions/session_service.h"
-+#include "chrome/browser/sessions/session_service_factory.h"
-+#include "chrome/browser/ui/actions/actions_util.h"
-+#include "chrome/browser/ui/actions/chrome_action_id.h"
-+#include "chrome/browser/ui/browser_element_identifiers.h"
-+#include "chrome/browser/ui/browser_window/public/browser_window_features.h"
-+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
-+#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
-+#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
-+#include "chrome/browser/ui/toasts/api/toast_id.h"
-+#include "chrome/browser/ui/toasts/toast_controller.h"
-+#include "chrome/browser/ui/user_education/browser_user_education_interface.h"
-+#include "chrome/browser/ui/views/interaction/browser_elements_views.h"
-+#include "chrome/common/pref_names.h"
-+#include "chrome/grit/generated_resources.h"
-+#include "components/feature_engagement/public/feature_constants.h"
-+#include "components/prefs/pref_notifier_impl.h"
-+#include "components/prefs/pref_service.h"
-+#include "components/sessions/core/session_id.h"
-+#include "ui/actions/actions.h"
-+#include "ui/base/accelerators/accelerator.h"
-+#include "ui/base/l10n/l10n_util.h"
-+#include "ui/base/ui_base_features.h"
-+#include "ui/views/vector_icons.h"
-+
-+namespace tabs {
-+
-+VerticalTabStripStateControllerImpl::VerticalTabStripStateControllerImpl(
-+    BrowserWindowInterface& browser_window,
-+    PrefService* pref_service,
-+    actions::ActionItem* root_action_item,
-+    SessionService* session_service,
-+    SessionID session_id,
-+    std::optional<bool> restored_state_collapsed,
-+    std::optional<int> restored_state_uncollapsed_width)
-+    : VerticalTabStripStateController(browser_window),
-+      pref_service_(pref_service),
-+      root_action_item_(root_action_item),
-+      session_service_(session_service),
-+      session_id_(session_id),
-+      browser_window_(browser_window) {
-+  pref_change_registrar_.Init(pref_service_);
-+
-+  is_vertical_tabs_enabled_ =
-+      pref_service_->GetInteger(prefs::kHeliumLayout) ==
-+      std::to_underlying(HeliumLayoutType::kVertical);
-+
-+  pref_change_registrar_.AddMultiple(
-+      {prefs::kHeliumLayout, prefs::kHeliumVerticalRightAligned},
-+      base::BindRepeating(&VerticalTabStripStateControllerImpl::OnModeChanged,
-+                          base::Unretained(this)));
-+
-+  is_expand_on_hover_enabled_ =
-+      pref_service_->GetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled);
-+
-+  pref_change_registrar_.Add(
-+      prefs::kVerticalTabsExpandOnHoverEnabled,
-+      base::BindRepeating(
-+          &VerticalTabStripStateControllerImpl::OnExpandOnHoverEnabledChanged,
-+          base::Unretained(this)));
-+
-+  if (restored_state_collapsed.has_value()) {
-+    SetCollapsed(restored_state_collapsed.value());
-+  }
-+  if (restored_state_uncollapsed_width.has_value()) {
-+    SetUncollapsedWidth(restored_state_uncollapsed_width.value());
-+  }
-+
-+  UpdateCollapseActionItem();
-+
-+  // Observe active browser to update most recently used vertical tabs pref
-+  // accordingly.
-+  did_become_active_subscription_ =
-+      browser_window_->RegisterDidBecomeActive(base::BindRepeating(
-+          &VerticalTabStripStateControllerImpl::OnDidBecomeActive,
-+          base::Unretained(this)));
-+
-+  if (session_service_) {
-+    session_service_->AddObserver(this);
-+
-+    bool is_browser_ready = false;
-+    GlobalBrowserCollection::GetInstance()->ForEach(
-+        [&is_browser_ready, this](BrowserWindowInterface* browser) {
-+          if (browser->GetSessionID() == session_id_) {
-+            is_browser_ready = true;
-+          }
-+          return !is_browser_ready;
-+        });
-+
-+    if (!is_browser_ready) {
-+      browser_collection_observation_.Observe(
-+          GlobalBrowserCollection::GetInstance());
-+    }
-+  }
-+
-+  // Wait before attempting to show the expand on hover IPH on startup. This is
-+  // an anti-pattern and is generally discouraged for snooze promos.
-+  if (base::SequencedTaskRunner::HasCurrentDefault()) {
-+    expand_on_hover_iph_collapse_timer_.Start(
-+        FROM_HERE, base::Minutes(10),
-+        base::BindOnce(
-+            &VerticalTabStripStateControllerImpl::MaybeShowExpandOnHoverIPH,
-+            base::Unretained(this)));
-+  }
-+}
-+
-+VerticalTabStripStateControllerImpl::~VerticalTabStripStateControllerImpl() {
-+  if (session_service_) {
-+    session_service_->RemoveObserver(this);
-+    session_service_ = nullptr;
-+  }
-+
-+  // Prevent dangling pointer.
-+  if (delegate_) {
-+    delegate_->SetCollapsedStateUpdatedCallback(base::DoNothing());
-+  }
-+}
-+
-+class VerticalTabStripStateControllerImpl::ScopedEnableStateLockImpl
-+    : public VerticalTabStripStateController::ScopedEnableStateLock {
-+ public:
-+  explicit ScopedEnableStateLockImpl(
-+      VerticalTabStripStateControllerImpl& controller)
-+      : controller_(controller) {
-+    controller_->OnLockCreated();
-+  }
-+
-+  ~ScopedEnableStateLockImpl() override { controller_->OnLockDestroyed(); }
-+
-+ private:
-+  const raw_ref<VerticalTabStripStateControllerImpl> controller_;
-+};
-+
-+std::unique_ptr<VerticalTabStripStateControllerImpl::ScopedEnableStateLock>
-+VerticalTabStripStateControllerImpl::GetEnableStateLock() {
-+  return std::make_unique<ScopedEnableStateLockImpl>(*this);
-+}
-+
-+void VerticalTabStripStateControllerImpl::SetDelegate(Delegate* delegate) {
-+  delegate_ = delegate;
-+  if (delegate_) {
-+    // Rime: the strip never animates to a compact width, so its animation
-+    // ends must not change whether the sidebar is hidden.
-+    delegate_->SetCollapsedStateUpdatedCallback(base::DoNothing());
-+  }
-+}
-+
-+bool VerticalTabStripStateControllerImpl::ShouldDisplayVerticalTabs() const {
-+  return is_vertical_tabs_enabled_;
-+}
-+
-+void VerticalTabStripStateControllerImpl::SetVerticalTabsEnabled(bool enabled) {
-+  // If the user already has a pending mode switch, but tries to change tab
-+  // strip mode again, ensure the toast is displayed.
-+  if (enable_state_lock_count_ > 0 && enabled != is_vertical_tabs_enabled_ &&
-+      (pref_service_->GetInteger(prefs::kHeliumLayout) ==
-+       std::to_underlying(HeliumLayoutType::kVertical)) == enabled) {
-+    MaybeShowDelayedToast(enabled);
-+    return;
-+  }
-+  NotifyModeWillChange();
-+  HeliumLayoutType layout =
-+      enabled ? HeliumLayoutType::kVertical : HeliumLayoutType::kClassic;
-+  pref_service_->SetInteger(prefs::kHeliumLayout, std::to_underlying(layout));
-+}
-+
-+bool VerticalTabStripStateControllerImpl::IsTabStripRightAligned() const {
-+  return pref_service_->GetBoolean(prefs::kHeliumVerticalRightAligned);
-+}
-+
-+void VerticalTabStripStateControllerImpl::SetTabStripRightAligned(
-+    bool right_aligned) {
-+  pref_service_->SetBoolean(prefs::kHeliumVerticalRightAligned, right_aligned);
-+}
-+
-+bool VerticalTabStripStateControllerImpl::IsCollapsed() const {
-+  return state_.collapsed;
-+}
-+
-+VerticalTabStripCollapseState
-+VerticalTabStripStateControllerImpl::GetCollapseState() const {
-+  // Rime: collapsing hides the sidebar, as in Aside, rather than shrinking it
-+  // to an icon strip. Whatever is shown of it is laid out expanded, so views
-+  // that size themselves by this state always see it expanded. IsCollapsed()
-+  // still tells whether the sidebar is hidden.
-+  return VerticalTabStripCollapseState::kExpanded;
-+}
-+
-+void VerticalTabStripStateControllerImpl::RequestCollapse(bool collapse) {
 +  // Rime: hiding or showing the sidebar takes effect at once; the browser
 +  // view slides it in and out.
 +  SetCollapsed(collapse);
-+}
-+
-+int VerticalTabStripStateControllerImpl::GetUncollapsedWidth() const {
-+  return state_.uncollapsed_width;
-+}
-+
-+void VerticalTabStripStateControllerImpl::SetUncollapsedWidth(int width) {
-+  if (state_.uncollapsed_width != width) {
-+    state_.uncollapsed_width = width;
-+    NotifyCollapseChanged();
-+  }
-+}
-+
-+bool VerticalTabStripStateControllerImpl::IsExpandOnHoverEnabled() const {
-+  return is_expand_on_hover_enabled_;
-+}
-+
-+void VerticalTabStripStateControllerImpl::SetExpandOnHoverEnabled(
-+    bool enabled) {
-+  pref_service_->SetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled, enabled);
-+}
-+
-+bool VerticalTabStripStateControllerImpl::IsResizing() const {
-+  return is_resizing_;
-+}
-+
-+void VerticalTabStripStateControllerImpl::SetIsResizing(bool is_resizing) {
-+  if (is_resizing_ == is_resizing) {
-+    return;
-+  }
-+  is_resizing_ = is_resizing;
-+  NotifyResizingChanged(is_resizing_);
-+}
-+
-+const VerticalTabStripState& VerticalTabStripStateControllerImpl::GetState()
-+    const {
-+  return state_;
-+}
-+
-+void VerticalTabStripStateControllerImpl::NotifyCollapseChanged() {
-+  VerticalTabStripStateController::NotifyCollapseChanged(GetCollapseState());
-+  UpdateCollapseActionItem();
-+  UpdateSessionService();
-+  UpdatePrefService();
-+}
-+
-+void VerticalTabStripStateControllerImpl::OnModeChanged() {
-+  const bool new_enabled =
-+      pref_service_->GetInteger(prefs::kHeliumLayout) ==
-+      std::to_underlying(HeliumLayoutType::kVertical);
-+  if (enable_state_lock_count_ > 0) {
-+    if (new_enabled != is_vertical_tabs_enabled_) {
-+      MaybeShowDelayedToast(new_enabled);
-+    }
-+    mode_changed_while_locked_ = true;
-+    return;
-+  }
-+
-+  is_vertical_tabs_enabled_ = new_enabled;
-+
-+  NotifyModeChanged();
-+  UpdateCollapseActionItem();
-+}
-+
-+void VerticalTabStripStateControllerImpl::OnExpandOnHoverEnabledChanged() {
-+  is_expand_on_hover_enabled_ =
-+      pref_service_->GetBoolean(prefs::kVerticalTabsExpandOnHoverEnabled);
-+  if (is_expand_on_hover_enabled_) {
-+    base::RecordAction(
-+        base::UserMetricsAction("VerticalTabs_ExpandOnHover_Enabled"));
-+  } else {
-+    base::RecordAction(
-+        base::UserMetricsAction("VerticalTabs_ExpandOnHover_Disabled"));
-+  }
-+  NotifyExpandOnHoverEnabledChanged(is_expand_on_hover_enabled_);
-+}
-+
-+void VerticalTabStripStateControllerImpl::SetCollapsed(bool collapsed) {
-+  if (state_.collapsed != collapsed) {
-+    state_.collapsed = collapsed;
-+    NotifyCollapseChanged();
-+    if (auto* browser_element_views =
-+            BrowserElementsViews::From(&*browser_window_);
-+        collapsed && browser_element_views) {
-+      browser_element_views->NotifyEvent(
-+          kTabStripRegionElementId, kVerticalTabStripCollapsedCustomEventId);
-+    }
-+  }
-+}
-+
-+void VerticalTabStripStateControllerImpl::OnLockCreated() {
-+  enable_state_lock_count_++;
-+}
-+
-+void VerticalTabStripStateControllerImpl::OnLockDestroyed() {
-+  CHECK_GT(enable_state_lock_count_, 0);
-+  enable_state_lock_count_--;
-+
-+  if (enable_state_lock_count_ == 0 && mode_changed_while_locked_) {
-+    mode_changed_while_locked_ = false;
-+    is_vertical_tabs_enabled_ =
-+        pref_service_->GetInteger(prefs::kHeliumLayout) ==
-+        std::to_underlying(HeliumLayoutType::kVertical);
-+    NotifyModeChanged();
-+    UpdateCollapseActionItem();
-+  }
-+}
-+
-+void VerticalTabStripStateControllerImpl::UpdateSessionService() {
-+  if (session_service_ && !browser_collection_observation_.IsObserving()) {
-+    session_service_->AddWindowExtraData(session_id_, kCollapsedKey,
-+                                         base::ToString(state_.collapsed));
-+    session_service_->AddWindowExtraData(
-+        session_id_, kUncollapsedWidthKey,
-+        base::NumberToString(state_.uncollapsed_width));
-+  }
-+}
-+
-+void VerticalTabStripStateControllerImpl::UpdatePrefService() {
-+  if (pref_service_) {
-+    pref_service_->SetBoolean(prefs::kVerticalTabsCollapsedState,
-+                              state_.collapsed);
-+    pref_service_->SetInteger(prefs::kVerticalTabsUncollapsedWidth,
-+                              state_.uncollapsed_width);
-+  }
-+}
-+
-+void VerticalTabStripStateControllerImpl::UpdateCollapseActionItem() {
+ }
+ 
+ int VerticalTabStripStateControllerImpl::GetUncollapsedWidth() const {
+@@ -353,8 +340,8 @@
+ }
+ 
+ void VerticalTabStripStateControllerImpl::UpdateCollapseActionItem() {
+-  const bool is_collapsed =
+-      GetCollapseState() != VerticalTabStripCollapseState::kExpanded;
 +  // Rime: the action shows or hides the sidebar.
 +  const bool is_collapsed = IsCollapsed();
-+  const bool should_flip_icon_direction =
-+      base::i18n::IsRTL() != IsTabStripRightAligned();
-+
-+  const gfx::VectorIcon& icon = (is_collapsed == should_flip_icon_direction)
-+                                    ? features::IsRoundedIconsEnabled()
-+                                          ? views::kMenuOpenIcon
-+                                          : views::kMenuOpenOldIcon
-+                                    : views::kMenuCloseCustomIcon;
-+
-+  const auto& text =
-+      is_collapsed ? IDS_EXPAND_VERTICAL_TABS : IDS_COLLAPSE_VERTICAL_TABS;
-+
-+  const int tooltip_id = is_collapsed ? IDS_EXPAND_VERTICAL_TABS_TOOLTIP
-+                                      : IDS_COLLAPSE_VERTICAL_TABS_TOOLTIP;
-+
-+  actions::ActionItem* collapse_action =
-+      actions::ActionManager::Get().FindAction(kActionToggleCollapseVertical,
-+                                               root_action_item_);
-+  if (collapse_action) {
-+    collapse_action->SetImage(
-+        ui::ImageModel::FromVectorIcon(icon, ui::kColorIcon));
-+    collapse_action->SetText(
-+        chrome::GetCleanText(l10n_util::GetStringUTF16(text)));
-+
-+    ui::Accelerator accelerator = collapse_action->GetAccelerator();
-+    const std::u16string shortcut_text = accelerator.GetShortcutText();
-+    const std::u16string tooltip_text =
-+        shortcut_text.empty()
-+            ? chrome::GetCleanText(l10n_util::GetStringUTF16(text))
-+            : chrome::GetCleanText(
-+                  l10n_util::GetStringFUTF16(tooltip_id, shortcut_text));
-+    collapse_action->SetTooltipText(tooltip_text);
-+
-+    collapse_action->SetEnabled(ShouldDisplayVerticalTabs());
-+  }
-+}
-+
-+void VerticalTabStripStateControllerImpl::OnDidBecomeActive(
-+    BrowserWindowInterface* browser) {
-+  UpdatePrefService();
-+}
-+
-+void VerticalTabStripStateControllerImpl::OnDestroying(
-+    SessionServiceBase* service) {
-+  if (service == session_service_) {
-+    session_service_->RemoveObserver(this);
-+    session_service_ = nullptr;
-+  }
-+}
-+
-+void VerticalTabStripStateControllerImpl::OnBrowserCreated(
-+    BrowserWindowInterface* browser) {
-+  if (browser == &*browser_window_) {
-+    browser_collection_observation_.Reset();
-+    UpdateSessionService();
-+    UpdatePrefService();
-+  }
-+}
-+
-+void VerticalTabStripStateControllerImpl::MaybeShowExpandOnHoverIPH() {}
-+
-+void VerticalTabStripStateControllerImpl::MaybeShowDelayedToast(
-+    bool new_enabled) {
-+  ToastController* const toast_controller =
-+      ToastController::From(&*browser_window_);
-+  if (toast_controller) {
-+    toast_controller->MaybeShowToast(
-+        ToastParams(new_enabled ? ToastId::kTabStripSwitchDelayedVertical
-+                                : ToastId::kTabStripSwitchDelayedHorizontal));
-+  }
-+}
-+
-+}  // namespace tabs
+   const bool should_flip_icon_direction =
+       base::i18n::IsRTL() != IsTabStripRightAligned();
+ 
+--- a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
++++ b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
+@@ -243,10 +243,10 @@
+                             prefs::kShowReloadButton,
+                             prefs::kShowAvatarButton,
+                             prefs::kShowExtensionsButton,
+-                            prefs::kShowMenuButton,
+-                            prefs::kShowMediaButton,
+-                            prefs::kShowVerticalTabsCollapseButton,
+-                            prefs::kShowDynamicNewTabButton},
++                            // Rime: the menu, sidebar and toolbar new tab
++                            // buttons can't be changed in Rime, so they
++                            // don't count.
++                            prefs::kShowMediaButton},
+       is_default_pref_value);
+ }
+ 
 --- a/chrome/browser/ui/views/bookmarks/BUILD.gn
 +++ b/chrome/browser/ui/views/bookmarks/BUILD.gn
 @@ -92,6 +92,7 @@
@@ -36310,6 +35750,20 @@
  }
  
  bool MultiContentsView::IsTopChromeAttachedForBorder() const {
+--- a/chrome/browser/ui/views/frame/system_menu_model_builder.cc
++++ b/chrome/browser/ui/views/frame/system_menu_model_builder.cc
+@@ -188,10 +188,7 @@
+ 
+     browser_layout_menu_contents_->AddCheckItemWithStringId(
+         IDC_BROWSER_LAYOUT_CLASSIC, IDS_BROWSER_LAYOUT_CLASSIC);
+-    browser_layout_menu_contents_->AddCheckItemWithStringId(
+-        IDC_BROWSER_LAYOUT_DYNAMIC, IDS_BROWSER_LAYOUT_DYNAMIC);
+-    browser_layout_menu_contents_->AddCheckItemWithStringId(
+-        IDC_BROWSER_LAYOUT_COMPACT, IDS_BROWSER_LAYOUT_COMPACT);
++    // Rime: dynamic and compact layouts were removed.
+     browser_layout_menu_contents_->AddCheckItemWithStringId(
+         IDC_BROWSER_LAYOUT_VERTICAL, IDS_BROWSER_LAYOUT_VERTICAL);
+     auto* layout_controller = HeliumLayoutStateController::From(browser());
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -44,6 +44,7 @@
@@ -49560,3 +49014,61 @@
 +BEGIN_METADATA(ToolbarView)
 +ADD_READONLY_PROPERTY_METADATA(bool, AppMenuFocused)
 +END_METADATA
+--- a/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler.cc
++++ b/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/ui/actions/chrome_action_properties.h"
+ #include "chrome/browser/ui/browser_actions.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
+ #include "chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+@@ -286,6 +287,12 @@
+       base::BindRepeating(&CustomizeToolbarHandler::OnActionPinnedChanged,
+                           base::Unretained(this), kActionMediaControls,
+                           prefs::kShowMediaButton));
++  // Rime: some buttons only apply to one layout, so list them again when the
++  // layout changes.
++  pref_change_registrar_.Add(
++      prefs::kHeliumLayout,
++      base::BindRepeating(&CustomizeToolbarHandler::OnActionsChanged,
++                          base::Unretained(this)));
+ }
+ 
+ CustomizeToolbarHandler::~CustomizeToolbarHandler() = default;
+@@ -464,13 +471,20 @@
+ 
+   actions.push_back(std::move(split_tab_action));
+ 
+-  actions.push_back(std::move(vertical_tabs_collapse_action));
+-  actions.push_back(std::move(dynamic_new_tab_action));
++  // Rime: the sidebar button always shows while the sidebar is hidden, and
++  // the toolbar new tab button only belonged to the dynamic layout, so
++  // neither is listed.
+ 
+   actions.push_back(std::move(extensions_action));
+   actions.push_back(std::move(media_controls_action));
+   actions.push_back(std::move(avatar_action));
+-  actions.push_back(std::move(menu_action));
++  // Rime: the app menu lives in the sidebar header or the tab row, which
++  // always show it. Only the WebUI app menu stays in the horizontal toolbar.
++  auto* const layout_controller = HeliumLayoutStateController::From(bwi);
++  if (features::IsWebUIAppMenuButtonEnabled() &&
++      !(layout_controller && layout_controller->IsVerticalLayout())) {
++    actions.push_back(std::move(menu_action));
++  }
+ 
+   const auto add_action =
+       [&actions, this, &provider, scale_factor, bwi](
+@@ -563,8 +577,8 @@
+              side_panel::customize_chrome::mojom::CategoryId::kTools);
+   add_action(kActionRouteMedia,
+              side_panel::customize_chrome::mojom::CategoryId::kTools);
+-  add_action(kActionCopyUrl,
+-             side_panel::customize_chrome::mojom::CategoryId::kTools);
++  // Rime: the address bar has its own copy link button, so pinning another
++  // would only add a second one.
+   add_action(kActionSendTabToSelf,
+              side_panel::customize_chrome::mojom::CategoryId::kTools);
+   add_action(kActionTaskManager,
