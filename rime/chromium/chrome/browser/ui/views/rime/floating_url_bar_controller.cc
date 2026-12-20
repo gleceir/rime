@@ -193,6 +193,8 @@ bool FloatingUrlBarController::ShowForNewTab() {
     Close(/*focus_page=*/false);
   }
   Float(Reason::kNewTab);
+  // The omnibox can only take focus in the active window.
+  browser_view_->GetWidget()->Activate();
   LocationBarView* const location_bar = GetLocationBar();
   location_bar->FocusLocation(/*is_user_initiated=*/true,
                               /*clear_focus_if_failed=*/false);
@@ -348,7 +350,10 @@ void FloatingUrlBarController::CloseIfFocusLeft() {
   }
   views::View* const focused =
       focus_manager_ ? focus_manager_->GetFocusedView() : nullptr;
-  if (!focused || !location_bar->Contains(focused)) {
+  // An inactive window has no focused view, so switching to another window
+  // leaves the bar open for when the user comes back.
+  if (focused ? !location_bar->Contains(focused)
+              : browser_view_->GetWidget()->IsActive()) {
     Close(/*focus_page=*/false);
   }
 }
