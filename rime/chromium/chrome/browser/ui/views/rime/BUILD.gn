@@ -127,6 +127,17 @@ source_set("aside_icons") {
   ]
 }
 
+source_set("tab_row_icons") {
+  sources = [
+    "tab_row_icons.cc",
+    "tab_row_icons.h",
+  ]
+  deps = [
+    "//components/vector_icons",
+    "//ui/gfx",
+  ]
+}
+
 source_set("page_color") {
   sources = [
     "page_color.cc",
