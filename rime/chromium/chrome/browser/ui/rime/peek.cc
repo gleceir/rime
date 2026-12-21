@@ -1,0 +1,179 @@
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+#include "chrome/browser/ui/rime/peek.h"
+
+#include <memory>
+#include <utility>
+
+#include "base/functional/bind.h"
+#include "base/location.h"
+#include "base/memory/weak_ptr.h"
+#include "base/task/sequenced_task_runner.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/rime/rime_prefs.h"
+#include "components/prefs/pref_service.h"
+#include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/frame_tree_node_id.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_throttle.h"
+#include "content/public/browser/navigation_throttle_registry.h"
+#include "content/public/browser/page_navigator.h"
+#include "content/public/browser/reload_type.h"
+#include "content/public/browser/web_contents.h"
+#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+#include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
+#include "url/gurl.h"
+
+namespace rime {
+
+namespace {
+
+// Returns the window's Peek if `contents` is the active tab of a normal window
+// that can show it, and Peek is turned on.
+Peek* GetPeekForActiveTab(content::WebContents* contents) {
+  tabs::TabInterface* const tab =
+      contents ? tabs::TabInterface::MaybeGetFromContents(contents) : nullptr;
+  if (!tab || !tab->IsActivated()) {
+    return nullptr;
+  }
+  BrowserWindowInterface* const browser = tab->GetBrowserWindowInterface();
+  if (!browser || browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
+      !IsPeekEnabled(browser->GetProfile())) {
+    return nullptr;
+  }
+  Peek* const peek = Peek::From(browser);
+  return peek && peek->CanOpen() ? peek : nullptr;
+}
+
+// Whether `handle` is a click on a link to another site in a pinned tab.
+bool IsLinkToOtherSiteInPinnedTab(content::NavigationHandle& handle) {
+  if (!handle.IsInPrimaryMainFrame() || !handle.IsRendererInitiated() ||
+      !handle.HasUserGesture() || handle.IsPost() ||
+      handle.IsFormSubmission() || handle.IsHistory() ||
+      handle.GetReloadType() != content::ReloadType::NONE ||
+      !ui::PageTransitionCoreTypeIs(handle.GetPageTransition(),
+                                    ui::PAGE_TRANSITION_LINK) ||
+      (handle.GetPageTransition() & ui::PAGE_TRANSITION_FORWARD_BACK) ||
+      !handle.GetURL().SchemeIsHTTPOrHTTPS()) {
+    return false;
+  }
+  content::WebContents* const contents = handle.GetWebContents();
+  tabs::TabInterface* const tab =
+      tabs::TabInterface::MaybeGetFromContents(contents);
+  if (!tab || !tab->IsPinned()) {
+    return false;
+  }
+  const GURL& current_url = contents->GetLastCommittedURL();
+  return current_url.SchemeIsHTTPOrHTTPS() &&
+         !net::registry_controlled_domains::SameDomainOrHost(
+             current_url, handle.GetURL(),
+             net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
+}
+
+void OpenInPeekLater(base::WeakPtr<content::WebContents> contents,
+                     content::OpenURLParams params) {
+  if (!contents) {
+    return;
+  }
+  if (Peek* const peek = GetPeekForActiveTab(contents.get());
+      peek && peek->Open(contents.get(), params)) {
+    return;
+  }
+  // The window can no longer show Peek, so the link opens in a new tab, as
+  // Helium does for links that leave a pinned tab.
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
+  contents->OpenURL(params, /*navigation_handle_callback=*/{});
+}
+
+// Opens links to other sites clicked in a pinned tab in Peek. The tab keeps
+// its page, as in Aside.
+class PeekNavigationThrottle : public content::NavigationThrottle {
+ public:
+  explicit PeekNavigationThrottle(content::NavigationThrottleRegistry& registry)
+      : content::NavigationThrottle(registry) {}
+  PeekNavigationThrottle(const PeekNavigationThrottle&) = delete;
+  PeekNavigationThrottle& operator=(const PeekNavigationThrottle&) = delete;
+  ~PeekNavigationThrottle() override = default;
+
+  // content::NavigationThrottle:
+  ThrottleCheckResult WillStartRequest() override {
+    content::NavigationHandle& handle = *navigation_handle();
+    if (!IsLinkToOtherSiteInPinnedTab(handle) ||
+        !GetPeekForActiveTab(handle.GetWebContents())) {
+      return PROCEED;
+    }
+    // Keep the request's referrer, initiator and user gesture. The Peek opens
+    // after this navigation is cancelled.
+    content::OpenURLParams params =
+        content::OpenURLParams::FromNavigationHandle(&handle);
+    params.frame_tree_node_id = content::FrameTreeNodeId();
+    params.should_replace_current_entry = false;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&OpenInPeekLater,
+                                  handle.GetWebContents()->GetWeakPtr(),
+                                  std::move(params)));
+    return CANCEL_AND_IGNORE;
+  }
+
+  const char* GetNameForLogging() override { return "PeekNavigationThrottle"; }
+};
+
+}  // namespace
+
+DEFINE_USER_DATA(Peek);
+
+Peek::Peek(BrowserWindowInterface* browser)
+    : scoped_unowned_user_data_(browser->GetUnownedUserDataHost(), *this) {}
+
+Peek::~Peek() = default;
+
+// static
+Peek* Peek::From(BrowserWindowInterface* browser) {
+  return browser ? Get(browser->GetUnownedUserDataHost()) : nullptr;
+}
+
+bool IsPeekEnabled(Profile* profile) {
+  return profile && profile->GetPrefs()->GetBoolean(prefs::kPeekEnabled);
+}
+
+bool MaybeOpenLinkInPeek(BrowserWindowInterface* browser,
+                         content::WebContents* source,
+                         const content::OpenURLParams& params) {
+  // A shift-click on a link asks for a new window. "Open link in new window"
+  // in the context menu does too, but it is browser-initiated, and
+  // window.open() popups don't come through here.
+  if (!source ||
+      params.disposition != WindowOpenDisposition::kNewWindow ||
+      !params.is_renderer_initiated || !params.user_gesture ||
+      params.post_data ||
+      !ui::PageTransitionCoreTypeIs(params.transition,
+                                    ui::PAGE_TRANSITION_LINK) ||
+      !params.url.SchemeIsHTTPOrHTTPS()) {
+    return false;
+  }
+  tabs::TabInterface* const tab =
+      tabs::TabInterface::MaybeGetFromContents(source);
+  if (!tab || tab->GetBrowserWindowInterface() != browser) {
+    return false;
+  }
+  Peek* const peek = GetPeekForActiveTab(source);
+  return peek && peek->Open(source, params);
+}
+
+void MaybeCreateAndAddPeekNavigationThrottle(
+    content::NavigationThrottleRegistry& registry) {
+  content::NavigationHandle& handle = registry.GetNavigationHandle();
+  if (!handle.IsInPrimaryMainFrame() || !handle.IsRendererInitiated()) {
+    return;
+  }
+  tabs::TabInterface* const tab =
+      tabs::TabInterface::MaybeGetFromContents(handle.GetWebContents());
+  if (tab && tab->IsPinned()) {
+    registry.AddThrottle(std::make_unique<PeekNavigationThrottle>(registry));
+  }
+}
+
+}  // namespace rime

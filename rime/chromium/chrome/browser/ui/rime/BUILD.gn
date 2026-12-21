@@ -12,3 +12,51 @@ source_set("floating_url_bar") {
     "//components/prefs",
   ]
 }
+
+source_set("rime_prefs") {
+  sources = [ "rime_prefs.h" ]
+}
+
+source_set("little_rime") {
+  sources = [
+    "little_rime.cc",
+    "little_rime.h",
+  ]
+  public_deps = [ ":rime_prefs" ]
+  deps = [
+    "//base",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui:browser_init_state",
+    "//chrome/browser/ui:browser_window_header",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/browser_window:create_browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//content/public/browser",
+    "//ui/base",
+    "//ui/display",
+    "//ui/gfx/geometry",
+    "//url",
+  ]
+}
+
+source_set("peek") {
+  sources = [
+    "peek.cc",
+    "peek.h",
+  ]
+  public_deps = [ "//ui/base/unowned_user_data" ]
+  deps = [
+    ":rime_prefs",
+    "//base",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//components/prefs",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//net",
+    "//ui/base",
+    "//url",
+  ]
+}

@@ -1,0 +1,139 @@
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -3185,6 +3185,7 @@
+       "//chrome/browser/ui/signin:impl",
+       "//chrome/browser/ui/tab_sharing",
+       "//chrome/browser/ui/tab_sharing:impl",
++      "//chrome/browser/ui/rime:peek",
+       "//chrome/browser/ui/tabs",
+       "//chrome/browser/ui/tabs:favicon_theming",
+       "//chrome/browser/ui/tabs:impl",
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -104,6 +104,7 @@
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/lens/lens_overlay_side_panel_navigation_throttle.h"
+ #include "chrome/browser/ui/read_anything/read_anything_side_panel_navigation_throttle.h"
++#include "chrome/browser/ui/rime/peek.h"
+ #include "chrome/browser/ui/tabs/helium_pins_navigation_throttle.h"
+ #include "chrome/browser/ui/web_applications/tabbed_web_app_navigation_throttle.h"
+ #include "chrome/browser/ui/web_applications/webui_web_app_navigation_throttle.h"
+@@ -504,6 +505,9 @@
+ #endif
+ 
+ #if !BUILDFLAG(IS_ANDROID)
++  // Rime: links to other sites clicked in a pinned tab open in Peek. This
++  // comes before Helium's pins, which would open them in a new tab.
++  rime::MaybeCreateAndAddPeekNavigationThrottle(registry);
+   helium_pins::HeliumPinsNavigationThrottle::MaybeCreateAndAdd(registry);
+   web_app::TabbedWebAppNavigationThrottle::MaybeCreateAndAdd(registry);
+ 
+--- a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
++++ b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+@@ -34,6 +34,7 @@
+       "//chrome/browser/ui/browser_ui_controller",
+       "//chrome/browser/ui/exclusive_access",
+       "//chrome/browser/ui/location_bar",
++      "//chrome/browser/ui/rime:peek",
+       "//chrome/browser/ui/views:status_bubble",
+       "//chrome/browser/ui/views/frame:browser_view_header",
+       "//chrome/browser/ui/views/frame:contents_web_view",
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -46,6 +46,7 @@
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/rime/peek.h"
+ #include "chrome/browser/ui/tab_dialogs.h"
+ #include "chrome/browser/ui/tab_modal_confirm_dialog.h"
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+@@ -616,6 +617,11 @@
+                                   std::move(navigation_handle_callback));
+   }
+ 
++  // Rime: shift-clicked links open in Peek, over the page.
++  if (rime::MaybeOpenLinkInPeek(&browser_.get(), source, params)) {
++    return nullptr;
++  }
++
+   tabs::TabInterface* const source_tab =
+       source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
+   const bool is_already_split =
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -771,11 +771,14 @@
+     "../rime/page_color_controller.h",
+     "../rime/page_panel_border_view.cc",
+     "../rime/page_panel_border_view.h",
++    "../rime/peek_controller.cc",
++    "../rime/peek_controller.h",
+     "browser_view.cc",
+   ]
+   public_deps = [
+     ":browser_view_header",
+     "//chrome/browser/ui/rime:floating_url_bar",
++    "//chrome/browser/ui/rime:peek",
+   ]
+   deps = [
+     ":app_menu_button",
+@@ -807,6 +810,9 @@
+     "//base",
+     "//chrome/browser/ui/views/rime:page_color",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
++    "//brave/browser/containers:navigator",
++    "//chrome/browser/tab_contents",
++    "//ui/strings",
+     "//base:i18n",
+     "//chrome/app:branded_strings",
+     "//chrome/app:command_ids",
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -216,6 +216,7 @@
+ #include "chrome/browser/ui/views/profiles/profile_menu_coordinator.h"
+ #include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/rime/page_color_controller.h"
++#include "chrome/browser/ui/views/rime/peek_controller.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/sharing/sharing_dialog_view.h"
+ #include "chrome/browser/ui/views/sharing_hub/screenshot/screenshot_captured_bubble.h"
+@@ -1236,6 +1237,8 @@
+ }
+ 
+ BrowserView::~BrowserView() {
++  // Rime: closes Peek and its page before views go away.
++  rime_peek_.reset();
+   // Puts the location bar back in the toolbar before views go away.
+   floating_url_bar_.reset();
+   // Rime: stops watching the tabs before they go away.
+@@ -5490,6 +5493,10 @@
+     floating_url_bar_ =
+         std::make_unique<rime::FloatingUrlBarController>(this);
+   }
++  // Rime: Peek.
++  if (!rime_peek_) {
++    rime_peek_ = std::make_unique<rime::PeekController>(this);
++  }
+   // Rime: match the toolbar to the page.
+   if (!rime_page_color_) {
+     rime_page_color_ = std::make_unique<rime::PageColorController>(
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -121,6 +121,7 @@
+ class FloatingUrlBarController;
+ class PageColorController;
+ class PagePanelBorderView;
++class PeekController;
+ }  // namespace rime
+ 
+ namespace ui {
+@@ -1477,6 +1478,9 @@
+   // Rime: gives the toolbar the color of the page.
+   std::unique_ptr<rime::PageColorController> rime_page_color_;
+ 
++  // Rime: shows links in a card over the page.
++  std::unique_ptr<rime::PeekController> rime_peek_;
++
+   mutable base::WeakPtrFactory<BrowserView> weak_ptr_factory_{this};
+ };
+ 

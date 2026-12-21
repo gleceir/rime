@@ -11,3 +11,5 @@ rime/aside-ui.patch
 rime/tab-row-buttons.patch
 rime/tab-row-polish.patch
 rime/aside-fonts.patch
+rime/little-rime.patch
+rime/peek.patch
