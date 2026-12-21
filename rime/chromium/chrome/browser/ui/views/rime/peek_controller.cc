@@ -79,14 +79,19 @@ constexpr SkColor kBackdropColor = SkColorSetA(SK_ColorBLACK, 0x59);
 constexpr int kCardWidthPercent = 85;
 constexpr int kCardHeightPercent = 90;
 constexpr int kMaxCardWidth = 1100;
-constexpr int kMinSideMargin = 16;
 
-// The round buttons in a row above the card's top right corner.
+// The round buttons in a column beside the card's top right corner.
 constexpr int kButtonSize = 28;
 constexpr int kButtonIconSize = 16;
 constexpr int kButtonGap = 6;
-// Room above and below the card, enough for the buttons.
-constexpr int kMinTopMargin = kButtonSize + 2 * kButtonGap;
+// Room on each side of the card, enough for the buttons, so the card stays
+// centered.
+constexpr int kMinSideMargin = kButtonSize + 2 * kButtonGap;
+constexpr int kMinTopMargin = 16;
+
+// The page behind the card is blurred a little as well as dimmed, to set the
+// card apart from it.
+constexpr float kBackdropBlurSigma = 6.0f;
 
 constexpr int kShadowElevation = 16;
 
@@ -125,6 +130,7 @@ class PeekOverlay : public views::View {
       : controller_(controller) {
     SetPaintToLayer();
     layer()->SetFillsBoundsOpaquely(false);
+    layer()->SetBackgroundBlur(kBackdropBlurSigma);
 
     web_view_ = AddChildView(
         std::make_unique<views::WebView>(contents->GetBrowserContext()));
@@ -178,12 +184,13 @@ class PeekOverlay : public views::View {
       web_view_->holder()->SetNativeViewCornerRadii(radii);
     }
 
-    // The buttons sit above the card's top right corner, Close at the end.
-    const int y = card.y() - kButtonGap - kButtonSize;
-    int x = card.right() - kButtonSize;
+    // The buttons sit in a column beside the card's top right corner, Close
+    // first.
+    const int x = card.right() + kButtonGap;
+    int y = card.y();
     close_button_->SetBoundsRect(
         GetMirroredRect(gfx::Rect(x, y, kButtonSize, kButtonSize)));
-    x -= kButtonGap + kButtonSize;
+    y += kButtonSize + kButtonGap;
     open_as_tab_button_->SetBoundsRect(
         GetMirroredRect(gfx::Rect(x, y, kButtonSize, kButtonSize)));
   }
