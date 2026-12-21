@@ -35,7 +35,28 @@
              Dynamic
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -363,8 +363,8 @@
+@@ -357,14 +357,29 @@
+     <message name="IDS_SETTINGS_NATIVE_FRAME_MATERIALS_DESCRIPTION" desc="Description for the toggle which enables native system materials on the browser frame.">
+       Shows the Windows 11 acrylic material behind tabs and toolbars. Change the material in chrome://flags/#window-backdrop.
+     </message>
++    <message name="IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE" desc="Label for the toggle that shows light websites in dark colors.">
++      Adaptive dark mode
++    </message>
++    <message name="IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_DESCRIPTION" desc="Description for the adaptive dark mode toggle.">
++      Shows light websites in dark colors. Websites that are already dark, photos and videos are not changed.
++    </message>
++    <message name="IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_WHEN" desc="Label for the dropdown that picks when adaptive dark mode is used.">
++      When to use adaptive dark mode
++    </message>
++    <message name="IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_FOLLOW_SYSTEM" desc="Adaptive dark mode option: only while the browser or system theme is dark.">
++      Follow system
++    </message>
++    <message name="IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_ALWAYS" desc="Adaptive dark mode option: always.">
++      Always
++    </message>
+     <message name="IDS_SETTINGS_LAYOUT" desc="Title of the settings section which controls how the browser UI is laid out.">
+       Layout
+     </message>
      <message name="IDS_SETTINGS_BROWSER_LAYOUT" desc="Accessibility label for the browser layout picker that controls how the browser UI is displayed.">
        Browser layout
      </message>
@@ -46,6 +67,143 @@
      </message>
      <message name="IDS_SETTINGS_BROWSER_LAYOUT_DYNAMIC" desc="Dynamic option in the browser layout picker.">
        Dynamic
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -246,6 +246,7 @@
+ #include "chrome/common/env_vars.h"
+ #include "chrome/common/google_url_loader_throttle.h"
+ #include "chrome/common/logging_chrome.h"
++#include "chrome/browser/rime_adaptive_dark_mode_prefs.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/profiler/main_thread_stack_sampling_profiler.h"
+ #include "chrome/common/profiler/process_type.h"
+@@ -4774,6 +4775,50 @@
+ #endif
+ }
+ 
++namespace {
++
++// Rime: adaptive dark mode. Darkens web content when it is turned on and,
++// in "follow system" mode, the page would otherwise get a dark preferred color
++// scheme (the browser or system theme is dark). Blocking the
++// AUTO_DARK_WEB_CONTENT content setting turns it off for a site. While it
++// applies, pages are offered a dark preferred color scheme, so pages with
++// their own dark theme use it and are left alone.
++void ApplyRimeAdaptiveDarkMode(const Profile& profile,
++                               const content::SecurityPrincipal& principal,
++                               WebPreferences* web_prefs) {
++  const PrefService& prefs = *profile.GetPrefs();
++  bool active = prefs.GetBoolean(rime::prefs::kAdaptiveDarkModeEnabled) &&
++                !principal.IsWebUI();
++  if (active &&
++      prefs.GetInteger(rime::prefs::kAdaptiveDarkModeWhen) !=
++          static_cast<int>(rime::prefs::AdaptiveDarkModeWhen::kAlways) &&
++      web_prefs->preferred_color_scheme !=
++          blink::mojom::PreferredColorScheme::kDark) {
++    active = false;
++  }
++  if (active) {
++    const GURL& site_url = principal.GetDeprecatedSiteURL();
++    HostContentSettingsMap* map = HostContentSettingsMapFactory::GetForProfile(
++        const_cast<Profile*>(&profile));
++    if (map && site_url.is_valid() &&
++        map->GetContentSetting(site_url, site_url,
++                               ContentSettingsType::AUTO_DARK_WEB_CONTENT) ==
++            CONTENT_SETTING_BLOCK) {
++      active = false;
++    }
++  }
++#if !BUILDFLAG(IS_ANDROID)
++  web_prefs->force_dark_mode_enabled =
++      prefs.GetBoolean(prefs::kWebKitForceDarkModeEnabled) || active;
++#endif
++  if (active) {
++    web_prefs->preferred_color_scheme =
++        blink::mojom::PreferredColorScheme::kDark;
++  }
++}
++
++}  // namespace
++
+ void ChromeContentBrowserClient::OverrideWebPreferences(
+     WebContents* web_contents,
+     content::SiteInstance& main_frame_site,
+@@ -5098,6 +5143,8 @@
+       GetPreferredColorScheme(*web_prefs,
+                               main_frame_site.GetSecurityPrincipal(),
+                               web_contents, *profile);
++  ApplyRimeAdaptiveDarkMode(*profile, main_frame_site.GetSecurityPrincipal(),
++                            web_prefs);
+ 
+   web_prefs->root_scrollbar_theme_color =
+       GetRootScrollbarThemeColor(web_contents);
+@@ -5233,11 +5280,16 @@
+   const auto old_preferred_color_scheme = web_prefs->preferred_color_scheme;
+   const auto old_preferred_root_scrollbar_color_scheme =
+       web_prefs->preferred_root_scrollbar_color_scheme;
++  const bool old_force_dark_mode_enabled = web_prefs->force_dark_mode_enabled;
+   std::tie(web_prefs->preferred_color_scheme,
+            web_prefs->preferred_root_scrollbar_color_scheme) =
+       GetPreferredColorScheme(*web_prefs,
+                               main_frame_site.GetSecurityPrincipal(),
+                               web_contents, *profile);
++  ApplyRimeAdaptiveDarkMode(*profile, main_frame_site.GetSecurityPrincipal(),
++                            web_prefs);
++  prefs_changed |=
++      web_prefs->force_dark_mode_enabled != old_force_dark_mode_enabled;
+   prefs_changed |=
+       web_prefs->preferred_color_scheme != old_preferred_color_scheme ||
+       web_prefs->preferred_root_scrollbar_color_scheme !=
+@@ -5279,10 +5331,23 @@
+          GetForcedColorsForWebContent(&web_contents, pref_service) !=
+              std::tie(prefs.in_forced_colors,
+                       prefs.is_forced_colors_disabled) ||
+-         GetPreferredColorScheme(prefs, main_frame_site.GetSecurityPrincipal(),
+-                                 &web_contents, *profile) !=
+-             std::tie(prefs.preferred_color_scheme,
+-                      prefs.preferred_root_scrollbar_color_scheme) ||
++         [&] {
++           // Rime: compare against the scheme after adaptive dark mode.
++           WebPreferences updated = prefs;
++           std::tie(updated.preferred_color_scheme,
++                    updated.preferred_root_scrollbar_color_scheme) =
++               GetPreferredColorScheme(prefs,
++                                       main_frame_site.GetSecurityPrincipal(),
++                                       &web_contents, *profile);
++           ApplyRimeAdaptiveDarkMode(
++               *profile, main_frame_site.GetSecurityPrincipal(), &updated);
++           return updated.preferred_color_scheme !=
++                      prefs.preferred_color_scheme ||
++                  updated.preferred_root_scrollbar_color_scheme !=
++                      prefs.preferred_root_scrollbar_color_scheme ||
++                  updated.force_dark_mode_enabled !=
++                      prefs.force_dark_mode_enabled;
++         }() ||
+          GetRootScrollbarThemeColor(&web_contents) !=
+              prefs.root_scrollbar_theme_color;
+ }
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -37,6 +37,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_prefs.h"
+ #include "chrome/browser/ui/toolbar/toolbar_pref_names.h"
+ #include "chrome/common/extensions/api/settings_private.h"
++#include "chrome/browser/rime_adaptive_dark_mode_prefs.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/autofill/core/common/autofill_prefs.h"
+ #include "components/bookmarks/common/bookmark_pref_names.h"
+@@ -233,6 +234,11 @@
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumShowProgressBar] =
+       settings_api::PrefType::kBoolean;
++  // Rime: adaptive dark mode.
++  (*s_allowlist)[rime::prefs::kAdaptiveDarkModeEnabled] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)[rime::prefs::kAdaptiveDarkModeWhen] =
++      settings_api::PrefType::kNumber;
+   (*s_allowlist)[::prefs::kHeliumZenMode] = settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumZenModeSidebarPinned] =
+       settings_api::PrefType::kBoolean;
 --- a/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
 @@ -52,7 +52,6 @@
@@ -105,6 +263,68 @@
  }
  
  declare global {
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -65,7 +65,24 @@
+         ?hidden="${!this.showHr_(
+             this.pageVisibility_.setTheme, this.pageVisibility_.homeButton)}">
+     </div>
+-    <settings-toggle-button
++    <settings-toggle-button id="adaptiveDarkMode"
++        pref-key="rime.adaptive_dark_mode.enabled"
++        label="$i18n{adaptiveDarkMode}"
++        sub-label="$i18n{adaptiveDarkModeDescription}">
++    </settings-toggle-button>
++    ${this.adaptiveDarkModeEnabledPref_?.value ? html`
++      <div class="cr-row">
++        <div class="flex cr-padded-text" aria-hidden="true">
++          $i18n{adaptiveDarkModeWhen}
++        </div>
++        <settings-dropdown-menu id="adaptiveDarkModeWhen"
++            label="$i18n{adaptiveDarkModeWhen}"
++            pref-key="rime.adaptive_dark_mode.when"
++            .menuOptions="${this.adaptiveDarkModeWhenOptions_}">
++        </settings-dropdown-menu>
++      </div>
++    ` : ''}
++    <settings-toggle-button class="hr"
+         pref-key="helium.browser.rounded_frame"
+         label="$i18n{roundedFrame}">
+     </settings-toggle-button>
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.ts
+@@ -145,6 +145,8 @@
+       pinSplitTabButtonPref_: {type: Object},
+       showForwardButtonPref_: {type: Object},
+       showHomeButtonPref_: {type: Object},
++      adaptiveDarkModeEnabledPref_: {type: Object},
++      adaptiveDarkModeWhenOptions_: {type: Array},
+       sidePanelAlignmentOverridesPref_: {type: Object},
+       sidePanelIsRightAlignedPref_: {type: Object},
+       themeIdPref_: {type: Object},
+@@ -209,6 +211,14 @@
+       undefined;
+   protected accessor showHomeButtonPref_: PrefObject<boolean>|undefined =
+       undefined;
++  // Rime: adaptive dark mode.
++  protected accessor adaptiveDarkModeEnabledPref_: PrefObject<boolean>|
++      undefined = undefined;
++  // Values match rime::prefs::AdaptiveDarkModeWhen.
++  protected accessor adaptiveDarkModeWhenOptions_: DropdownMenuOptionList = [
++    {value: 0, name: loadTimeData.getString('adaptiveDarkModeFollowSystem')},
++    {value: 1, name: loadTimeData.getString('adaptiveDarkModeAlways')},
++  ];
+   private accessor sidePanelAlignmentOverridesPref_:
+       PrefObject<Record<string, boolean>>|undefined = undefined;
+   private accessor sidePanelIsRightAlignedPref_: PrefObject<boolean>|undefined =
+@@ -343,6 +353,7 @@
+       'browser.pin_split_tab_button': 'pinSplitTabButtonPref_',
+       'browser.show_forward_button': 'showForwardButtonPref_',
+       'browser.show_home_button': 'showHomeButtonPref_',
++      'rime.adaptive_dark_mode.enabled': 'adaptiveDarkModeEnabledPref_',
+       'extensions.theme.id': 'themeIdPref_',
+       // <if expr="is_linux">
+       'extensions.theme.system_theme': 'themeSystemThemePref_',
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -1,5423 +1,5424 @@
@@ -17586,7 +17806,15 @@
    commands.push_back(IDC_OPTIONS);
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -141,7 +141,8 @@
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/upgrade_detector/upgrade_detector.h"
+ #include "chrome/common/buildflags.h"
++#include "chrome/browser/rime_adaptive_dark_mode_prefs.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/helium_services/pref_names.h"
+ #include "components/policy/core/common/policy_pref_names.h"
+@@ -141,7 +142,8 @@
  
    registry->RegisterBooleanPref(prefs::kShowZoomIndicator, true);
  
@@ -17596,7 +17824,7 @@
  
    // Rime: on by default, for acrylic browser windows on Windows 11.
    registry->RegisterBooleanPref(prefs::kHeliumNativeFrameMaterials,
-@@ -149,7 +150,9 @@
+@@ -149,10 +151,18 @@
  
    registry->RegisterBooleanPref(prefs::kHeliumCenteredLocationBar, false);
  
@@ -17607,6 +17835,15 @@
  
    registry->RegisterBooleanPref(prefs::kHeliumShowProgressBar, true);
  
++  // Rime: adaptive dark mode for web content.
++  registry->RegisterBooleanPref(rime::prefs::kAdaptiveDarkModeEnabled, false);
++  registry->RegisterIntegerPref(
++      rime::prefs::kAdaptiveDarkModeWhen,
++      static_cast<int>(rime::prefs::AdaptiveDarkModeWhen::kFollowSystem));
++
+   registry->RegisterBooleanPref(prefs::kHomePageIsNewTabPage, true,
+                                 pref_registration_flags);
+   registry->RegisterBooleanPref(prefs::kShowHomeButton, false,
 --- a/chrome/browser/ui/helium/helium_layout_state_controller.cc
 +++ b/chrome/browser/ui/helium/helium_layout_state_controller.cc
 @@ -19,6 +19,15 @@
@@ -17693,6 +17930,26 @@
 +  // Rime: a wider sidebar, like Aside's.
 +  return 280;
  }
+--- a/chrome/browser/ui/prefs/pref_watcher.cc
++++ b/chrome/browser/ui/prefs/pref_watcher.cc
+@@ -18,6 +18,7 @@
+ #include "chrome/browser/profiles/profile_selections.h"
+ #include "chrome/browser/renderer_preferences_util.h"
+ #include "chrome/browser/ui/prefs/prefs_tab_helper.h"
++#include "chrome/browser/rime_adaptive_dark_mode_prefs.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/autofill/core/common/autofill_prefs.h"
+ #include "components/keyed_service/core/keyed_service.h"
+@@ -78,6 +79,9 @@
+     prefs::kWebKitPasswordEchoEnabledTouch,
+ #endif
+     prefs::kWebKitForceDarkModeEnabled,
++    // Rime: adaptive dark mode.
++    rime::prefs::kAdaptiveDarkModeEnabled,
++    rime::prefs::kAdaptiveDarkModeWhen,
+     prefs::kWebKitJavascriptEnabled,
+     prefs::kWebKitLoadsImagesAutomatically,
+     prefs::kWebKitMinimumFontSize,
 --- a/chrome/browser/ui/tab_ui_helper.cc
 +++ b/chrome/browser/ui/tab_ui_helper.cc
 @@ -304,11 +304,8 @@
@@ -49096,6 +49353,22 @@
 +BEGIN_METADATA(ToolbarView)
 +ADD_READONLY_PROPERTY_METADATA(bool, AppMenuFocused)
 +END_METADATA
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -601,6 +601,13 @@
+       {"openNewTabNextToActive", IDS_SETTINGS_NEW_TAB_NEXT_TO_ACTIVE_BUTTON},
+       {"cycleTabsInMRUOrder", IDS_SETTINGS_CYCLE_TABS_IN_MRU_ORDER},
+       {"roundedFrame", IDS_SETTINGS_ROUNDED_FRAME},
++      {"adaptiveDarkMode", IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE},
++      {"adaptiveDarkModeDescription",
++       IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_DESCRIPTION},
++      {"adaptiveDarkModeWhen", IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_WHEN},
++      {"adaptiveDarkModeFollowSystem",
++       IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_FOLLOW_SYSTEM},
++      {"adaptiveDarkModeAlways", IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE_ALWAYS},
+       {"nativeFrameMaterials", IDS_SETTINGS_NATIVE_FRAME_MATERIALS},
+       {"nativeFrameMaterialsDescription",
+        IDS_SETTINGS_NATIVE_FRAME_MATERIALS_DESCRIPTION},
 --- a/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler.cc
 +++ b/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler.cc
 @@ -17,6 +17,7 @@
@@ -49154,3 +49427,1722 @@
    add_action(kActionSendTabToSelf,
               side_panel::customize_chrome::mojom::CategoryId::kTools);
    add_action(kActionTaskManager,
+--- a/components/content_settings/core/browser/content_settings_registry.cc
++++ b/components/content_settings/core/browser/content_settings_registry.cc
+@@ -582,7 +582,10 @@
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+-           WebsiteSettingsRegistry::PLATFORM_ANDROID
++           // Rime: also on desktop, where blocking it turns adaptive dark
++           // mode off for a site.
++           WebsiteSettingsRegistry::PLATFORM_ANDROID |
++               WebsiteSettingsRegistry::DESKTOP
+ #if BUILDFLAG(USE_BLINK)
+                | WebsiteSettingsRegistry::PLATFORM_IOS
+ #endif
+--- a/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
++++ b/third_party/blink/renderer/core/css/resolver/style_adjuster.cc
+@@ -1127,6 +1127,13 @@
+   const auto* styled_svg_element =
+       svg_element ? To<SVGElement>(state.GetStyledElement()) : nullptr;
+ 
++  // Rime: adaptive dark mode leaves the swatch of <input type=color> alone,
++  // so it shows the chosen color.
++  if (element && builder.ColorSchemeForced() &&
++      element->ShadowPseudoId() == AtomicString("-webkit-color-swatch")) {
++    builder.SetColorSchemeForced(false);
++  }
++
+   auto* html_element = DynamicTo<HTMLElement>(element);
+   if (html_element &&
+       (builder.Display() != EDisplay::kNone ||
+--- a/third_party/blink/renderer/core/css/style_engine.cc
++++ b/third_party/blink/renderer/core/css/style_engine.cc
+@@ -93,6 +93,7 @@
+ #include "third_party/blink/renderer/core/dom/shadow_root.h"
+ #include "third_party/blink/renderer/core/frame/frame_owner.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
++#include "third_party/blink/renderer/core/frame/rime_adaptive_dark_mode.h"
+ #include "third_party/blink/renderer/core/frame/settings.h"
+ #include "third_party/blink/renderer/core/frame/viewport_data.h"
+ #include "third_party/blink/renderer/core/frame/visual_viewport.h"
+@@ -4594,7 +4595,10 @@
+   mojom::blink::PreferredContrast old_preferred_contrast = preferred_contrast_;
+   preferred_contrast_ = settings->GetPreferredContrast();
+   bool old_force_dark_mode_enabled = force_dark_mode_enabled_;
+-  force_dark_mode_enabled_ = settings->GetForceDarkModeEnabled();
++  // Rime: adaptive dark mode leaves pages that are already dark alone.
++  force_dark_mode_enabled_ = settings->GetForceDarkModeEnabled() &&
++                             !RimeAdaptiveDarkMode::IsPageAlreadyDark(
++                                 GetDocument());
+   bool media_feature_override_color_scheme = false;
+   bool media_feature_override_contrast = false;
+ 
+@@ -4760,6 +4764,16 @@
+         root_color_scheme == mojom::blink::ColorScheme::kLight
+             ? Color::kWhite
+             : Color(0x12, 0x12, 0x12);
++    // Rime: under adaptive dark mode the canvas matches neutralized white.
++    if (force_dark_mode_enabled_ &&
++        root_color_scheme == mojom::blink::ColorScheme::kDark) {
++      if (auto* root_element = GetDocument().documentElement()) {
++        if (const ComputedStyle* style = root_element->GetComputedStyle();
++            style && style->ForceDark()) {
++          color_scheme_background_ = Color(0x1f, 0x1f, 0x1f);
++        }
++      }
++    }
+     if (GetDocument().IsInMainFrame()) {
+       if (root_color_scheme == mojom::blink::ColorScheme::kDark) {
+         use_color_adjust_background =
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -229,6 +229,7 @@
+ #include "third_party/blink/renderer/core/frame/local_frame_client.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_metrics_aggregator.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_view.h"
++#include "third_party/blink/renderer/core/frame/rime_adaptive_dark_mode.h"
+ #include "third_party/blink/renderer/core/frame/page_dismissal_scope.h"
+ #include "third_party/blink/renderer/core/frame/performance_monitor.h"
+ #include "third_party/blink/renderer/core/frame/picture_in_picture_controller.h"
+@@ -4482,6 +4483,11 @@
+ 
+   load_event_progress_ = kLoadEventCompleted;
+ 
++  // Rime: adaptive dark mode, stage 1 of the "already dark?" check.
++  if (GetFrame() && GetFrame()->IsMainFrame()) {
++    RimeAdaptiveDarkMode::DidFinishLoad(*this);
++  }
++
+   if (GetFrame() && GetLayoutView()) {
+     DispatchHandleLoadComplete();
+     FontFaceSetDocument::DidLayout(*this);
+@@ -8304,6 +8310,9 @@
+       }
+     }
+ 
++    // Rime: adaptive dark mode, stage 0 of the "already dark?" check.
++    RimeAdaptiveDarkMode::DidFinishParsing(*this);
++
+     RequestResizeResponsiveIframe();
+ 
+     BeginLifecycleUpdatesIfRenderingReady();
+--- a/third_party/blink/renderer/core/frame/build.gni
++++ b/third_party/blink/renderer/core/frame/build.gni
+@@ -119,6 +119,8 @@
+   "location.h",
+   "location_report_body.cc",
+   "location_report_body.h",
++  "rime_adaptive_dark_mode.cc",
++  "rime_adaptive_dark_mode.h",
+   "navigation_rate_limiter.cc",
+   "navigation_rate_limiter.h",
+   "navigator.cc",
+--- a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.cc
++++ b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.cc
+@@ -13,8 +13,9 @@
+ 
+ namespace {
+ // Images with both width and height smaller than this value are considered
+-// icons.
+-constexpr int kMaxImageLength = 64;
++// icons. Rime: adaptive dark mode classifies images up to 260px, as Safari
++// does; larger ones are treated as photos and left alone.
++constexpr int kMaxImageLength = 260;
+ // Images with either dimension less than this value are considered separators.
+ constexpr int kMaxImageSeparatorLength = 8;
+ 
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.cc
+@@ -4,26 +4,140 @@
+ 
+ #include "third_party/blink/renderer/platform/graphics/dark_mode_color_filter.h"
+ 
++#include <algorithm>
+ #include <array>
+ 
+ #include "base/check.h"
+-#include "base/notreached.h"
+ #include "cc/paint/color_filter.h"
+-#include "third_party/blink/renderer/platform/graphics/dark_mode_lab_color_space.h"
+ #include "third_party/skia/include/effects/SkHighContrastFilter.h"
+ #include "ui/gfx/color_utils.h"
+ 
+ namespace blink {
+ namespace {
+ 
+-// todo(1399566): Add a IsWithinEpsilon method for SkColor4f.
+-bool IsWithinEpsilon(float a, float b) {
+-  return std::abs(a - b) < std::numeric_limits<float>::epsilon();
++// Rime: Adaptive dark mode. Colors are transformed the way Safari's
++// AppleInvertLightness filter does it: rotate the hue by 180 degrees in HSL
++// space, then apply a 3x5 color matrix. Foreground colors use the "to dark"
++// matrix; backgrounds use a neutralizing matrix that maps white to a dark
++// gray instead of black.
++
++// A 3x5 matrix applied to [r, g, b, a, 1]. Alpha is passed through.
++using ColorMatrix = std::array<std::array<float, 5>, 3>;
++
++constexpr ColorMatrix kToDarkMatrix = {{
++    {-0.770f, 0.059f, -0.089f, 0.0f, 1.0f},
++    {0.030f, -0.741f, -0.089f, 0.0f, 1.0f},
++    {0.030f, 0.059f, -0.890f, 0.0f, 1.0f},
++}};
++
++// Neutralize: strength a = 0.88, white point b = 0.12. Each row starts from
++// the base [0.03, 0.059, -0.089], subtracts a on its own channel, and has an
++// offset of a + b.
++constexpr float kNeutralizeStrength = 0.88f;
++constexpr float kNeutralizeWhitePoint = 0.12f;
++
++constexpr ColorMatrix MakeNeutralizeMatrix() {
++  ColorMatrix m = {};
++  constexpr std::array<float, 3> kBase = {0.03f, 0.059f, -0.089f};
++  for (int row = 0; row < 3; ++row) {
++    for (int col = 0; col < 3; ++col) {
++      m[row][col] = kBase[col];
++    }
++    m[row][row] -= kNeutralizeStrength;
++    m[row][3] = 0.0f;
++    m[row][4] = kNeutralizeStrength + kNeutralizeWhitePoint;
++  }
++  return m;
++}
++
++constexpr ColorMatrix kNeutralizeMatrix = MakeNeutralizeMatrix();
++
++float Clamp01(float v) {
++  return std::clamp(v, 0.0f, 1.0f);
++}
++
++// Rotating the HSL hue by 180 degrees while keeping saturation and lightness
++// is the same as reflecting every channel about the midpoint of the largest
++// and smallest channel: c' = max + min - c.
++SkColor4f HueRotateHalfTurn(const SkColor4f& c) {
++  const float max = std::max({c.fR, c.fG, c.fB});
++  const float min = std::min({c.fR, c.fG, c.fB});
++  const float sum = max + min;
++  return {sum - c.fR, sum - c.fG, sum - c.fB, c.fA};
++}
++
++SkColor4f ApplyMatrix(const ColorMatrix& m, const SkColor4f& c) {
++  std::array<float, 3> out;
++  for (int row = 0; row < 3; ++row) {
++    out[row] = Clamp01(m[row][0] * c.fR + m[row][1] * c.fG +
++                       m[row][2] * c.fB + m[row][3] * c.fA + m[row][4]);
++  }
++  return {out[0], out[1], out[2], c.fA};
++}
++
++// HSL helpers for the lightness search used by the contrast fix.
++struct Hsl {
++  float h;
++  float s;
++  float l;
++};
++
++Hsl ToHsl(const SkColor4f& c) {
++  const float max = std::max({c.fR, c.fG, c.fB});
++  const float min = std::min({c.fR, c.fG, c.fB});
++  Hsl hsl{0.0f, 0.0f, (max + min) / 2.0f};
++  const float d = max - min;
++  if (d <= 0.0f) {
++    return hsl;
++  }
++  hsl.s = hsl.l > 0.5f ? d / (2.0f - max - min) : d / (max + min);
++  if (max == c.fR) {
++    hsl.h = (c.fG - c.fB) / d + (c.fG < c.fB ? 6.0f : 0.0f);
++  } else if (max == c.fG) {
++    hsl.h = (c.fB - c.fR) / d + 2.0f;
++  } else {
++    hsl.h = (c.fR - c.fG) / d + 4.0f;
++  }
++  hsl.h /= 6.0f;
++  return hsl;
++}
++
++float HueToChannel(float p, float q, float t) {
++  if (t < 0.0f) {
++    t += 1.0f;
++  }
++  if (t > 1.0f) {
++    t -= 1.0f;
++  }
++  if (t < 1.0f / 6.0f) {
++    return p + (q - p) * 6.0f * t;
++  }
++  if (t < 0.5f) {
++    return q;
++  }
++  if (t < 2.0f / 3.0f) {
++    return p + (q - p) * (2.0f / 3.0f - t) * 6.0f;
++  }
++  return p;
++}
++
++SkColor4f FromHsl(const Hsl& hsl, float alpha) {
++  if (hsl.s <= 0.0f) {
++    return {hsl.l, hsl.l, hsl.l, alpha};
++  }
++  const float q =
++      hsl.l < 0.5f ? hsl.l * (1.0f + hsl.s) : hsl.l + hsl.s - hsl.l * hsl.s;
++  const float p = 2.0f * hsl.l - q;
++  return {Clamp01(HueToChannel(p, q, hsl.h + 1.0f / 3.0f)),
++          Clamp01(HueToChannel(p, q, hsl.h)),
++          Clamp01(HueToChannel(p, q, hsl.h - 1.0f / 3.0f)), alpha};
+ }
+ 
+-class LABColorFilter : public DarkModeColorFilter {
++class AppleInvertLightnessFilter : public DarkModeColorFilter {
+  public:
+-  LABColorFilter() : transformer_(lab::DarkModeSRGBLABTransformer()) {
++  AppleInvertLightnessFilter() {
++    // Used only where a whole-layer filter is needed; images use their own
++    // per-classification filters (see DarkModeFilter).
+     SkHighContrastConfig config;
+     config.fInvertStyle = SkHighContrastConfig::InvertStyle::kInvertLightness;
+     config.fGrayscale = false;
+@@ -32,102 +146,59 @@
+   }
+ 
+   SkColor4f InvertColor(const SkColor4f& color) const override {
+-    SkV3 rgb = {color.fR, color.fG, color.fB};
+-    SkV3 lab = transformer_.SRGBToLAB(rgb);
+-    lab.x = std::min(110.0f - lab.x, 100.0f);
+-    rgb = transformer_.LABToSRGB(lab);
++    return ApplyMatrix(kToDarkMatrix, HueRotateHalfTurn(color));
++  }
+ 
+-    SkColor4f inverted_color{rgb.x, rgb.y, rgb.z, color.fA};
+-    return AdjustGray(inverted_color);
++  SkColor4f InvertBackgroundColor(const SkColor4f& color) const override {
++    return ApplyMatrix(kNeutralizeMatrix, HueRotateHalfTurn(color));
+   }
+ 
++  // Bisects the HSL lightness of |adjusted_color| 8 times toward white or
++  // black, whichever contrasts more with |background|, and returns the
++  // closest lightness that reaches |reference_contrast_ratio|.
+   SkColor4f AdjustColorForHigherConstrast(
+       const SkColor4f& adjusted_color,
+       const SkColor4f& background,
+       float reference_contrast_ratio) override {
+-    if (color_utils::GetContrastRatio(adjusted_color, background) >=
+-        reference_contrast_ratio)
++    SkColor4f opaque_background = background;
++    opaque_background.fA = 1.0f;
++    SkColor4f opaque_color = adjusted_color;
++    opaque_color.fA = 1.0f;
++    if (color_utils::GetContrastRatio(opaque_color, opaque_background) >=
++        reference_contrast_ratio) {
+       return adjusted_color;
++    }
+ 
+-    SkColor4f best_color = adjusted_color;
+-    constexpr int kMaxLightness = 100;
+-    int min_lightness = GetLabSkV3Data(adjusted_color).x;
+-    for (int low = min_lightness, high = kMaxLightness + 1; low < high;) {
+-      const int lightness = (low + high) / 2;
+-      const SkColor4f color = AdjustColorByLightness(adjusted_color, lightness);
+-      const float contrast = color_utils::GetContrastRatio(color, background);
+-      if (contrast > reference_contrast_ratio) {
+-        high = lightness;
+-        best_color = color;
++    const Hsl hsl = ToHsl(opaque_color);
++    const float white_contrast =
++        color_utils::GetContrastRatio(SkColors::kWhite, opaque_background);
++    const float black_contrast =
++        color_utils::GetContrastRatio(SkColors::kBlack, opaque_background);
++    float passing = white_contrast >= black_contrast ? 1.0f : 0.0f;
++    float failing = hsl.l;
++    for (int i = 0; i < 8; ++i) {
++      const float mid = (passing + failing) / 2.0f;
++      const SkColor4f candidate = FromHsl({hsl.h, hsl.s, mid}, 1.0f);
++      if (color_utils::GetContrastRatio(candidate, opaque_background) >=
++          reference_contrast_ratio) {
++        passing = mid;
+       } else {
+-        low = high + 1;
++        failing = mid;
+       }
+     }
+-    return best_color;
++    return FromHsl({hsl.h, hsl.s, passing}, adjusted_color.fA);
+   }
+ 
+   sk_sp<cc::ColorFilter> ToColorFilter() const override { return filter_; }
+ 
+  private:
+-  // Further darken dark grays to match the primary surface color recommended by
+-  // the material design guidelines:
+-  //   https://material.io/design/color/dark-theme.html#properties
+-  //
+-  // TODO(gilmanmh): Consider adding a more general way to adjust colors after
+-  // applying the main filter.
+-  SkColor4f AdjustGray(const SkColor4f& color) const {
+-    static const float kBrightnessThreshold = 32.0f / 255.0f;
+-    static const float kAdjustedBrightness = 18.0f / 255.0f;
+-
+-    const float r = color.fR;
+-    const float g = color.fG;
+-    const float b = color.fB;
+-
+-    if (IsWithinEpsilon(r, g) && IsWithinEpsilon(r, b) &&
+-        r < kBrightnessThreshold && r > kAdjustedBrightness) {
+-      return SkColor4f{kAdjustedBrightness, kAdjustedBrightness,
+-                       kAdjustedBrightness, color.fA};
+-    }
+-
+-    return color;
+-  }
+-
+-  SkColor4f AdjustColorByLightness(const SkColor4f& reference_color,
+-                                   int lightness) {
+-    // Todo(1399566): SkColorToHSV and SkHSVToColor need SkColor4f versions.
+-    SkColor4f new_color = AdjustLightness(reference_color, lightness);
+-    SkScalar hsv[3];
+-    SkColorToHSV(reference_color.toSkColor(), hsv);
+-    const float hue = hsv[0];
+-    SkColorToHSV(new_color.toSkColor(), hsv);
+-    if (hsv[0] != hue)
+-      hsv[0] = hue;
+-
+-    return SkColor4f::FromColor(SkHSVToColor(reference_color.fA * 255, hsv));
+-  }
+-
+-  SkColor4f AdjustLightness(const SkColor4f& color, int lightness) {
+-    SkV3 lab = GetLabSkV3Data(color);
+-    if (lab.x != lightness)
+-      lab.x = lightness;
+-    SkV3 rgb = transformer_.LABToSRGB(lab);
+-
+-    return {rgb.x, rgb.y, rgb.z, color.fA};
+-  }
+-
+-  SkV3 GetLabSkV3Data(const SkColor4f& color) {
+-    SkV3 rgb = {color.fR, color.fG, color.fB};
+-    return transformer_.SRGBToLAB(rgb);
+-  }
+-
+-  const lab::DarkModeSRGBLABTransformer transformer_;
+   sk_sp<cc::ColorFilter> filter_;
+ };
+ 
+ }  // namespace
+ 
+ std::unique_ptr<DarkModeColorFilter> DarkModeColorFilter::Create() {
+-  return std::make_unique<LABColorFilter>();
++  return std::make_unique<AppleInvertLightnessFilter>();
+ }
+ 
+ DarkModeColorFilter::~DarkModeColorFilter() = default;
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.h
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_color_filter.h
+@@ -23,7 +23,13 @@
+   static std::unique_ptr<DarkModeColorFilter> Create();
+ 
+   virtual ~DarkModeColorFilter();
++  // Transform for foreground colors: text, borders, SVG and list markers.
+   virtual SkColor4f InvertColor(const SkColor4f& color) const = 0;
++  // Rime: transform for background and selection colors. Defaults to the
++  // foreground transform.
++  virtual SkColor4f InvertBackgroundColor(const SkColor4f& color) const {
++    return InvertColor(color);
++  }
+   virtual sk_sp<cc::ColorFilter> ToColorFilter() const = 0;
+   virtual SkColor4f AdjustColorForHigherConstrast(
+       const SkColor4f& adjusted_color,
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/platform/graphics/dark_mode_filter.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <optional>
+ 
+@@ -11,6 +12,7 @@
+ #include "base/command_line.h"
+ #include "base/containers/hashing_lru_cache.h"
+ #include "base/notreached.h"
++#include "cc/paint/color_filter.h"
+ #include "third_party/blink/public/common/switches.h"
+ #include "third_party/blink/renderer/platform/graphics/color.h"
+ #include "third_party/blink/renderer/platform/graphics/dark_mode_color_classifier.h"
+@@ -36,6 +38,53 @@
+ const size_t kMaxCacheSize = 1024u;
+ constexpr SkColor SK_ColorDark = SkColorSetARGB(0xFF, 0x12, 0x12, 0x12);
+ 
++// Rime: adaptive dark mode thresholds.
++//
++// Under forced darkening Blink resolves UA defaults and system colors in the
++// dark color scheme, so some colors reach paint already in their dark-mode
++// form. Foreground colors that are already light and background colors that
++// are already dark are left as they are; everything else goes through
++// AppleInvertLightness.
++constexpr float kLightForegroundLuminance = 0.6f;
++constexpr float kDarkBackgroundLuminance = 0.375f;
++// Text contrast fix: target WCAG ratio, and the original ratio below which
++// text is treated as decorative and left alone.
++constexpr float kTextTargetContrast = 4.5f;
++constexpr float kDecorativeTextContrast = 1.5f;
++// Neutralized white, the page canvas color after the transform.
++constexpr SkColor4f kTransformedCanvas = {0.12f, 0.12f, 0.12f, 1.0f};
++
++SkColor4f CompositeOnWhite(const SkColor4f& color) {
++  const float a = std::clamp(color.fA, 0.0f, 1.0f);
++  return {color.fR * a + (1.0f - a), color.fG * a + (1.0f - a),
++          color.fB * a + (1.0f - a), 1.0f};
++}
++
++SkColor4f CompositeOn(const SkColor4f& color, const SkColor4f& backdrop) {
++  const float a = std::clamp(color.fA, 0.0f, 1.0f);
++  return {color.fR * a + backdrop.fR * (1.0f - a),
++          color.fG * a + backdrop.fG * (1.0f - a),
++          color.fB * a + backdrop.fB * (1.0f - a), 1.0f};
++}
++
++sk_sp<cc::ColorFilter> MakeSimpleInvertFilter() {
++  // invert(1)
++  const float matrix[20] = {-1, 0,  0, 0, 1,  //
++                            0,  -1, 0, 0, 1,  //
++                            0,  0,  -1, 0, 1,  //
++                            0,  0,  0, 1, 0};
++  return cc::ColorFilter::MakeMatrix(matrix);
++}
++
++sk_sp<cc::ColorFilter> MakeColorPreservingInvertFilter() {
++  // invert(1) hue-rotate(180deg)
++  const float matrix[20] = {0.574f,  -1.43f, -0.144f, 0, 1,  //
++                            -0.426f, -0.43f, -0.144f, 0, 1,  //
++                            -0.426f, -1.43f, 0.856f,  0, 1,  //
++                            0,       0,      0,       1, 0};
++  return cc::ColorFilter::MakeMatrix(matrix);
++}
++
+ bool IsRasterSideDarkModeForImagesEnabled() {
+   static bool enabled = base::CommandLine::ForCurrentProcess()->HasSwitch(
+       switches::kEnableRasterSideDarkModeForImages);
+@@ -90,7 +139,8 @@
+ // DarkModeInvertedColorCache - Implements cache for inverted colors.
+ class DarkModeInvertedColorCache {
+  public:
+-  DarkModeInvertedColorCache() : cache_(kMaxCacheSize) {}
++  explicit DarkModeInvertedColorCache(bool background = false)
++      : cache_(kMaxCacheSize), background_(background) {}
+   ~DarkModeInvertedColorCache() = default;
+ 
+   SkColor4f GetInvertedColor(DarkModeColorFilter* filter, SkColor4f color) {
+@@ -99,7 +149,9 @@
+     if (it != cache_.end())
+       return it->second;
+ 
+-    SkColor4f inverted_color = filter->InvertColor(color);
++    SkColor4f inverted_color = background_
++                                   ? filter->InvertBackgroundColor(color)
++                                   : filter->InvertColor(color);
+     cache_.Put(key, inverted_color);
+     return inverted_color;
+   }
+@@ -110,11 +162,14 @@
+ 
+  private:
+   base::HashingLRUCache<SkColor, SkColor4f> cache_;
++  const bool background_;
+ };
+ 
+ DarkModeFilter::DarkModeFilter(const DarkModeSettings& settings)
+     : immutable_(settings),
+-      inverted_color_cache_(new DarkModeInvertedColorCache()) {}
++      inverted_color_cache_(new DarkModeInvertedColorCache()),
++      inverted_background_cache_(
++          new DarkModeInvertedColorCache(/*background=*/true)) {}
+ 
+ DarkModeFilter::~DarkModeFilter() {}
+ 
+@@ -127,6 +182,8 @@
+   color_filter = DarkModeColorFilter::Create();
+   CHECK(color_filter);
+   image_filter = color_filter->ToColorFilter();
++  simple_invert_filter = MakeSimpleInvertFilter();
++  color_preserving_invert_filter = MakeColorPreservingInvertFilter();
+ 
+   foreground_classifier =
+       DarkModeColorClassifier::MakeForegroundColorClassifier(settings);
+@@ -176,19 +233,56 @@
+     const SkColor4f& color,
+     ElementRole role,
+     const SkColor4f& contrast_background) {
++  SkColor4f inverted = InvertColorIfNeeded(color, role);
++  if (role == ElementRole::kForeground || role == ElementRole::kListSymbol) {
++    return AdjustForegroundContrast(color, inverted, contrast_background);
++  }
+   return AdjustDarkenColor(
+-      InvertColorIfNeeded(color, role), role,
++      inverted, role,
+       InvertColorIfNeeded(contrast_background, ElementRole::kBackground));
+ }
+ 
++// Rime: if transformed text falls below WCAG 4.5:1 against its transformed
++// backdrop, move its lightness toward white or black until it passes. Text
++// that started below 1.5:1 was decorative and is left alone. A transparent
++// backdrop is taken to be the page canvas (white, transformed to dark gray).
++SkColor4f DarkModeFilter::AdjustForegroundContrast(
++    const SkColor4f& original_color,
++    const SkColor4f& transformed_color,
++    const SkColor4f& original_background) {
++  if (!immutable_.color_filter || transformed_color.fA <= 0.0f) {
++    return transformed_color;
++  }
++  const bool has_backdrop = original_background.fA > 0.0f;
++  const SkColor4f old_backdrop =
++      has_backdrop ? CompositeOnWhite(original_background)
++                   : SkColor4f(SkColors::kWhite);
++  SkColor4f new_backdrop = kTransformedCanvas;
++  if (has_backdrop) {
++    new_backdrop = CompositeOn(
++        InvertColorIfNeeded(original_background, ElementRole::kBackground),
++        kTransformedCanvas);
++  }
++  const SkColor4f old_text = CompositeOn(original_color, old_backdrop);
++  if (color_utils::GetContrastRatio(old_text, old_backdrop) <
++      kDecorativeTextContrast) {
++    return transformed_color;
++  }
++  return immutable_.color_filter->AdjustColorForHigherConstrast(
++      transformed_color, new_backdrop, kTextTargetContrast);
++}
++
+ SkColor4f DarkModeFilter::InvertColorIfNeeded(const SkColor4f& color,
+                                               ElementRole role) {
+   if (!immutable_.color_filter)
+     return color;
+ 
+   if (ShouldApplyToColor(color, role)) {
+-    return inverted_color_cache_->GetInvertedColor(
+-        immutable_.color_filter.get(), color);
++    DarkModeInvertedColorCache* cache =
++        (role == ElementRole::kBackground || role == ElementRole::kSelection)
++            ? inverted_background_cache_.get()
++            : inverted_color_cache_.get();
++    return cache->GetInvertedColor(immutable_.color_filter.get(), color);
+   }
+ 
+   return color;
+@@ -238,10 +332,15 @@
+     const SkIRect& src) const {
+   DCHECK(immutable_.image_filter);
+ 
+-  return (immutable_.image_classifier->Classify(pixmap, src) ==
+-          DarkModeResult::kApplyFilter)
+-             ? immutable_.image_filter
+-             : nullptr;
++  switch (immutable_.image_classifier->Classify(pixmap, src)) {
++    case DarkModeImageClassifier::Result::kSimpleInvert:
++      return immutable_.simple_invert_filter;
++    case DarkModeImageClassifier::Result::kColorPreservingInvert:
++      return immutable_.color_preserving_invert_filter;
++    case DarkModeImageClassifier::Result::kNone:
++      return nullptr;
++  }
++  return nullptr;
+ }
+ 
+ sk_sp<cc::ColorFilter> DarkModeFilter::GetImageFilter() const {
+@@ -257,33 +356,27 @@
+     return std::nullopt;
+ 
+   cc::PaintFlags dark_mode_flags = flags;
+-  SkColor4f flags_color = flags.getColor4f();
+-  if (ShouldApplyToColor(flags_color, role)) {
+-    flags_color = inverted_color_cache_->GetInvertedColor(
+-        immutable_.color_filter.get(), flags_color);
+-  }
+-  dark_mode_flags.setColor(AdjustDarkenColor(
+-      flags_color, role,
+-      InvertColorIfNeeded(contrast_background, ElementRole::kBackground)));
++  dark_mode_flags.setColor(
++      InvertColorIfNeeded(flags.getColor4f(), role, contrast_background));
+ 
+   return std::make_optional<cc::PaintFlags>(std::move(dark_mode_flags));
+ }
+ 
+ bool DarkModeFilter::ShouldApplyToColor(const SkColor4f& color,
+                                         ElementRole role) {
++  // Rime: luminance-based split (see kLightForegroundLuminance).
++  SkColor4f opaque = color;
++  opaque.fA = 1.0f;
++  const float luminance = color_utils::GetRelativeLuminance4f(opaque);
+   switch (role) {
+     case ElementRole::kBorder:
+     case ElementRole::kSVG:
+     case ElementRole::kForeground:
+     case ElementRole::kListSymbol:
+-      DCHECK(immutable_.foreground_classifier);
+-      return immutable_.foreground_classifier->ShouldInvertColor(
+-                 color.toSkColor()) == DarkModeResult::kApplyFilter;
++      return luminance <= kLightForegroundLuminance;
+     case ElementRole::kBackground:
+     case ElementRole::kSelection:
+-      DCHECK(immutable_.background_classifier);
+-      return immutable_.background_classifier->ShouldInvertColor(
+-                 color.toSkColor()) == DarkModeResult::kApplyFilter;
++      return luminance >= kDarkBackgroundLuminance;
+     default:
+       return false;
+   }
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
+@@ -81,8 +81,17 @@
+     std::unique_ptr<DarkModeImageClassifier> image_classifier;
+     std::unique_ptr<DarkModeColorFilter> color_filter;
+     sk_sp<cc::ColorFilter> image_filter;
++    // Rime: filters for images classified as simple-invert and as
++    // color-preserving invert.
++    sk_sp<cc::ColorFilter> simple_invert_filter;
++    sk_sp<cc::ColorFilter> color_preserving_invert_filter;
+   };
+ 
++  // Rime: raises text contrast against its transformed background.
++  SkColor4f AdjustForegroundContrast(const SkColor4f& original_color,
++                                     const SkColor4f& transformed_color,
++                                     const SkColor4f& original_background);
++
+   SkColor4f AdjustDarkenColor(const SkColor4f& color,
+                               DarkModeFilter::ElementRole role,
+                               const SkColor4f& contrast_background);
+@@ -100,6 +109,8 @@
+   // Following member is used for color classifications and is not thread-safe.
+   // TODO(prashant.n): Move cache out of dark mode filter.
+   std::unique_ptr<DarkModeInvertedColorCache> inverted_color_cache_;
++  // Rime: backgrounds use a different transform, so they get their own cache.
++  std::unique_ptr<DarkModeInvertedColorCache> inverted_background_cache_;
+ };
+ 
+ }  // namespace blink
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_image_classifier.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_image_classifier.cc
+@@ -6,412 +6,523 @@
+ 
+ #include <algorithm>
+ #include <array>
+-#include <optional>
+-#include <set>
++#include <cmath>
++#include <functional>
++#include <numbers>
++#include <unordered_map>
++#include <vector>
+ 
+-#include "base/containers/span.h"
+-#include "base/memory/singleton.h"
+-#include "third_party/blink/renderer/platform/graphics/darkmode/darkmode_classifier.h"
+-#include "ui/gfx/geometry/size.h"
++#include "third_party/blink/renderer/platform/allow_discouraged_type.h"
+ 
+ namespace blink {
+ namespace {
+ 
+-const int kMaxSampledPixels = 1000;
+-const int kMaxBlocks = 10;
+-const float kMinOpaquePixelPercentageForForeground = 0.2;
+-// Color is considered light if its luma is above this threshold.
+-constexpr int kHighLightnessThreshold = 96;
+-
+-// Per-pixel chroma (max channel - min channel, in 0..255) at or above which
+-// the pixel is considered vivid / highly saturated. Tuned to count both
+-// fully saturated colors and their anti-aliased fringes, while excluding
+-// typical photographic colors which usually have chroma below 60.
+-constexpr int kHighSaturationThreshold = 80;
+-
+-// Per-pixel chroma at or above which the pixel is considered chromatic
+-// (i.e. not effectively gray). Set well below kHighSaturationThreshold so
+-// that muted / mid-tone colors found in illustrated assets (olive, teal,
+-// maroon, pastels) are still counted as chromatic. Anti-aliased fringes
+-// around grayscale text and minor JPEG chroma noise typically stay below
+-// chroma ~15, so this floor still excludes them.
+-constexpr int kChromaticThreshold = 20;
+-
+-// Decision tree thresholds for classifying images
+-
+-// Lower and upper color thresholds for grayscale and color images.
+-constexpr std::array<float, 2> kFeatureLowColorCountThreshold = {0.8125,
+-                                                                 0.015137};
+-constexpr std::array<float, 2> kFeatureHighColorCountThreshold = {1, 0.025635};
+-
+-// Transparency ratio threshold above which the image is classified as
+-// transparent, meaning most of the background pixels are transparent.
+-constexpr float kFeatureTransparencyRatioThreshold = 0.4f;
+-
+-// Luminance ratio threshold above which the image is classified as light.
+-constexpr float kFeatureHighLuminanceThreshold = 0.5f;
+-
+-// Saturated pixel ratio threshold above which a low-color-bucket image is
+-// considered to have a vivid-color theme and is skipped from inversion.
+-constexpr float kFeatureHighSaturationRatioThreshold = 0.3f;
+-
+-// Lower saturation threshold used together with a high luminance gate to
+-// catch images with a mostly-light field and a smaller saturated region,
+-// where the dominant light pixels pull the overall saturated_pixel_ratio
+-// below kFeatureHighSaturationRatioThreshold.
+-constexpr float kFeatureLowSaturationRatioThreshold = 0.1f;
+-
+-// Chromatic pixel ratio threshold above which a limited-palette colorful
+-// image is considered to carry semantic color information end-to-end
+-// (rather than being a near-grayscale icon with a tiny color accent) and
+-// is skipped from inversion. Tuned so dark / grayscale text with
+-// anti-aliased fringes or minor chroma noise stays below this floor.
+-constexpr float kFeatureChromaticPixelRatioThreshold = 0.5f;
+-
+-bool IsColorGray(const SkColor& color) {
+-  return abs(static_cast<int>(SkColorGetR(color)) -
+-             static_cast<int>(SkColorGetG(color))) +
+-             abs(static_cast<int>(SkColorGetG(color)) -
+-                 static_cast<int>(SkColorGetB(color))) <=
+-         8;
+-}
+-
+-bool IsColorTransparent(const SkColor& color) {
+-  return (SkColorGetA(color) < 128);
+-}
+-
+-bool IsColorLight(const SkColor& color) {
+-  // ITU-R BT.601 Y'CbCr based luma calculation.
+-  int luma = (SkColorGetR(color) * 299 + SkColorGetG(color) * 587 +
+-              SkColorGetB(color) * 114) /
+-             1000;
+-  return luma >= kHighLightnessThreshold;
+-}
+-
+-bool IsColorSaturated(const SkColor& color) {
+-  // Approximate HSV chroma: max(R,G,B) - min(R,G,B). A high value indicates
+-  // a vivid/saturated color, while neutral grays and pastels have a low
+-  // value.
+-  int r = SkColorGetR(color);
+-  int g = SkColorGetG(color);
+-  int b = SkColorGetB(color);
+-  int chroma = std::max({r, g, b}) - std::min({r, g, b});
+-  return chroma >= kHighSaturationThreshold;
+-}
+-
+-bool IsColorChromatic(const SkColor& color) {
+-  // Same chroma metric as IsColorSaturated() but with a much lower
+-  // threshold, so muted / mid-tone colors are still counted as carrying
+-  // hue information.
+-  int r = SkColorGetR(color);
+-  int g = SkColorGetG(color);
+-  int b = SkColorGetB(color);
+-  int chroma = std::max({r, g, b}) - std::min({r, g, b});
+-  return chroma >= kChromaticThreshold;
+-}
++// Rime: see the header for what the features mean. Thresholds follow
++// Safari's adaptive dark mode classifier.
+ 
+-}  // namespace
+-
+-DarkModeImageClassifier::DarkModeImageClassifier() = default;
++// The image is sampled on a grid of at most this many pixels per side.
++constexpr int kMaxSamplesPerSide = 128;
+ 
+-DarkModeImageClassifier::~DarkModeImageClassifier() = default;
++constexpr float kTransparentAlpha = 0.1f;
++constexpr float kGrayChroma = 0.12f;
++constexpr float kDarkLuma = 0.2f;
++constexpr float kLightLuma = 0.85f;
++constexpr float kVeryDarkLuma = 0.05f;
++constexpr float kVeryLightLuma = 0.95f;
++constexpr float kPresentShare = 0.005f;
++constexpr float kFlatNeighborLuma = 0.25f;
++constexpr float kMinFlatShare = 0.1f;
++constexpr float kBackgroundShare = 0.5309f;
++constexpr float kColorDistance = 0.2f;
++constexpr float kFlatChromaDistance = 0.12f;
++
++struct Pixel {
++  float r;
++  float g;
++  float b;
++  float luma;
++  float chroma;
++  bool transparent;
++  bool gray;
++};
++
++float Distance(float r1, float g1, float b1, float r2, float g2, float b2) {
++  const float dr = r1 - r2;
++  const float dg = g1 - g2;
++  const float db = b1 - b2;
++  return std::sqrt(dr * dr + dg * dg + db * db);
++}
++
++int Bin(float v, int bins) {
++  return std::clamp(static_cast<int>(v * bins), 0, bins - 1);
++}
++
++// Share of |values| in the fullest of 64 luma bins and its two neighbors.
++float Peak3(const std::vector<float>& values, float* peak_center = nullptr) {
++  if (values.empty()) {
++    return 0.0f;
++  }
++  std::array<int, 64> hist = {};
++  for (float v : values) {
++    hist[Bin(v, 64)]++;
++  }
++  const size_t peak = static_cast<size_t>(
++      std::max_element(hist.begin(), hist.end()) - hist.begin());
++  int sum = hist[peak];
++  if (peak > 0) {
++    sum += hist[peak - 1];
++  }
++  if (peak + 1 < hist.size()) {
++    sum += hist[peak + 1];
++  }
++  if (peak_center) {
++    *peak_center = (peak + 0.5f) / 64.0f;
++  }
++  return static_cast<float>(sum) / values.size();
++}
++
++int QuantizeKey(float r, float g, float b) {
++  return (Bin(r, 16) << 8) | (Bin(g, 16) << 4) | Bin(b, 16);
++}
++
++void KeyCenter(int key, float* r, float* g, float* b) {
++  *r = (((key >> 8) & 15) + 0.5f) / 16.0f;
++  *g = (((key >> 4) & 15) + 0.5f) / 16.0f;
++  *b = ((key & 15) + 0.5f) / 16.0f;
++}
++
++class Analysis {
++ public:
++  Analysis(const SkPixmap& pixmap, const SkIRect& src) {
++    const int step =
++        std::max(1, static_cast<int>(std::ceil(
++                        static_cast<float>(std::max(src.width(), src.height())) /
++                        kMaxSamplesPerSide)));
++    width_ = (src.width() + step - 1) / step;
++    height_ = (src.height() + step - 1) / step;
++    pixels_.reserve(static_cast<size_t>(width_) * height_);
++    for (int y = 0; y < height_; ++y) {
++      for (int x = 0; x < width_; ++x) {
++        const SkColor4f c =
++            pixmap.getColor4f(src.x() + x * step, src.y() + y * step);
++        const float a = std::clamp(c.fA, 0.0f, 1.0f);
++        Pixel p;
++        p.r = std::clamp(c.fR * a + (1.0f - a), 0.0f, 1.0f);
++        p.g = std::clamp(c.fG * a + (1.0f - a), 0.0f, 1.0f);
++        p.b = std::clamp(c.fB * a + (1.0f - a), 0.0f, 1.0f);
++        p.luma = 0.2126f * p.r + 0.7152f * p.g + 0.0722f * p.b;
++        p.chroma = std::max({p.r, p.g, p.b}) - std::min({p.r, p.g, p.b});
++        p.transparent = a <= kTransparentAlpha;
++        p.gray = p.chroma <= kGrayChroma;
++        pixels_.push_back(p);
++      }
++    }
++  }
+ 
+-DarkModeResult DarkModeImageClassifier::Classify(const SkPixmap& pixmap,
+-                                                 const SkIRect& src) const {
+-  // Empty pixmap or |src| out of bounds cannot be classified.
+-  SkIRect bounds = pixmap.bounds();
+-  if (src.isEmpty() || bounds.isEmpty() || !bounds.contains(src) ||
+-      !pixmap.addr())
+-    return DarkModeResult::kDoNotApplyFilter;
++  bool empty() const { return pixels_.empty(); }
+ 
+-  auto features_or_null = GetFeatures(pixmap, src);
+-  if (!features_or_null)
+-    return DarkModeResult::kDoNotApplyFilter;
++  DarkModeImageClassifier::Result Classify() {
++    ComputeBasicShares();
++    if (IsSimpleInvert()) {
++      return DarkModeImageClassifier::Result::kSimpleInvert;
++    }
++    if (!BackgroundPasses()) {
++      return DarkModeImageClassifier::Result::kNone;
++    }
++    if (IsColorPreservingInvert()) {
++      return DarkModeImageClassifier::Result::kColorPreservingInvert;
++    }
++    return DarkModeImageClassifier::Result::kNone;
++  }
+ 
+-  return ClassifyWithFeatures(features_or_null.value());
+-}
++ private:
++  const Pixel& At(int x, int y) const {
++    return pixels_[static_cast<size_t>(y) * width_ + x];
++  }
++
++  template <typename Fn>
++  bool AllNeighbors(int x, int y, Fn fn) const {
++    const std::array<std::array<int, 2>, 4> kOffsets = {
++        {{0, -1}, {0, 1}, {-1, 0}, {1, 0}}};
++    for (const auto& o : kOffsets) {
++      const int nx = x + o[0];
++      const int ny = y + o[1];
++      if (nx < 0 || ny < 0 || nx >= width_ || ny >= height_) {
++        continue;
++      }
++      if (!fn(At(nx, ny))) {
++        return false;
++      }
++    }
++    return true;
++  }
+ 
+-std::optional<DarkModeImageClassifier::Features>
+-DarkModeImageClassifier::GetFeatures(const SkPixmap& pixmap,
+-                                     const SkIRect& src) const {
+-  DCHECK(!pixmap.bounds().isEmpty());
+-  float transparency_ratio;
+-  float background_ratio;
+-  std::vector<SkColor> sampled_pixels;
+-  GetSamples(pixmap, src, &sampled_pixels, &transparency_ratio,
+-             &background_ratio);
+-  // TODO(https://crbug.com/945434): Investigate why an incorrect resource is
+-  // loaded and how we can fetch the correct resource. This condition will
+-  // prevent going further with the rest of the classification logic.
+-  if (sampled_pixels.size() == 0)
+-    return std::nullopt;
++  void ComputeBasicShares() {
++    const float n = pixels_.size();
++    int gray = 0, dark = 0, light = 0, transparent = 0, very_dark = 0,
++        very_light = 0;
++    std::vector<float> dark_lumas;
++    std::vector<float> light_lumas;
++    for (const Pixel& p : pixels_) {
++      if (p.transparent) {
++        ++transparent;
++      }
++      if (!p.gray) {
++        continue;
++      }
++      ++gray;
++      if (p.luma <= kDarkLuma) {
++        ++dark;
++        dark_lumas.push_back(p.luma);
++        if (p.luma <= kVeryDarkLuma) {
++          ++very_dark;
++        }
++      } else if (p.luma >= kLightLuma) {
++        ++light;
++        light_lumas.push_back(p.luma);
++        if (p.luma >= kVeryLightLuma) {
++          ++very_light;
++        }
++      }
++    }
++    a_ = gray / n;
++    d_ = dark / n;
++    l_ = light / n;
++    t_ = transparent / n;
++    cf_ = 1.0f - a_;
++
++    x_ = 1.0f;
++    p_ = 1.0f;
++    if (d_ >= kPresentShare && dark > 0) {
++      x_ = std::min(x_, static_cast<float>(very_dark) / dark);
++      p_ = std::min(p_, Peak3(dark_lumas));
++    }
++    if (l_ >= kPresentShare && light > 0) {
++      x_ = std::min(x_, static_cast<float>(very_light) / light);
++      p_ = std::min(p_, Peak3(light_lumas));
++    }
+ 
+-  return ComputeFeatures(sampled_pixels, transparency_ratio, background_ratio);
+-}
++    // Flat gray pixels: luma within 0.25 of every 4-neighbor.
++    std::vector<float> flat_lumas;
++    std::vector<float> gray_lumas;
++    for (int y = 0; y < height_; ++y) {
++      for (int x = 0; x < width_; ++x) {
++        const Pixel& p = At(x, y);
++        if (!p.gray) {
++          continue;
++        }
++        gray_lumas.push_back(p.luma);
++        if (AllNeighbors(x, y, [&p](const Pixel& q) {
++              return std::abs(q.luma - p.luma) <= kFlatNeighborLuma;
++            })) {
++          flat_lumas.push_back(p.luma);
++        }
++      }
++    }
++    const std::vector<float>& lumas =
++        flat_lumas.size() < kMinFlatShare * n ? gray_lumas : flat_lumas;
++    if (!lumas.empty()) {
++      std::array<int, 32> hist = {};
++      int extreme = 0;
++      for (float v : lumas) {
++        hist[Bin(v, 32)]++;
++        if (v <= kDarkLuma || v >= kLightLuma) {
++          ++extreme;
++        }
++      }
++      std::sort(hist.begin(), hist.end(), std::greater<int>());
++      flat_share_ = static_cast<float>(extreme) / lumas.size();
++      flat_top2_ = static_cast<float>(hist[0] + hist[1]) / lumas.size();
++    }
++  }
+ 
+-// Extracts sample pixels from the image. The image is separated into uniformly
+-// distributed blocks through its width and height, each block is sampled, and
+-// checked to see if it seems to be background or foreground.
+-void DarkModeImageClassifier::GetSamples(const SkPixmap& pixmap,
+-                                         const SkIRect& src,
+-                                         std::vector<SkColor>* sampled_pixels,
+-                                         float* transparency_ratio,
+-                                         float* background_ratio) const {
+-  DCHECK(!src.isEmpty());
+-
+-  int num_sampled_pixels =
+-      std::min(kMaxSampledPixels, src.width() * src.height());
+-  int num_blocks_x = std::min(kMaxBlocks, src.width());
+-  int num_blocks_y = std::min(kMaxBlocks, src.height());
+-  int pixels_per_block = num_sampled_pixels / (num_blocks_x * num_blocks_y);
+-  int transparent_pixels = 0;
+-  int opaque_pixels = 0;
+-  int blocks_count = 0;
+-
+-  std::vector<int> horizontal_grid(num_blocks_x + 1);
+-  std::vector<int> vertical_grid(num_blocks_y + 1);
+-
+-  float block_width = static_cast<float>(src.width()) / num_blocks_x;
+-  float block_height = static_cast<float>(src.height()) / num_blocks_y;
+-
+-  for (int block = 0; block <= num_blocks_x; block++) {
+-    horizontal_grid[block] =
+-        src.x() + static_cast<int>(round(block_width * block));
+-  }
+-  for (int block = 0; block <= num_blocks_y; block++) {
+-    vertical_grid[block] =
+-        src.y() + static_cast<int>(round(block_height * block));
+-  }
+-
+-  sampled_pixels->clear();
+-  std::vector<SkIRect> foreground_blocks;
+-
+-  for (int y = 0; y < num_blocks_y; y++) {
+-    for (int x = 0; x < num_blocks_x; x++) {
+-      SkIRect block =
+-          SkIRect::MakeXYWH(horizontal_grid[x], vertical_grid[y],
+-                            horizontal_grid[x + 1] - horizontal_grid[x],
+-                            vertical_grid[y + 1] - vertical_grid[y]);
+-
+-      std::vector<SkColor> block_samples;
+-      int block_transparent_pixels;
+-      GetBlockSamples(pixmap, block, pixels_per_block, &block_samples,
+-                      &block_transparent_pixels);
+-      opaque_pixels += static_cast<int>(block_samples.size());
+-      transparent_pixels += block_transparent_pixels;
+-      sampled_pixels->insert(sampled_pixels->end(), block_samples.begin(),
+-                             block_samples.end());
+-      if (opaque_pixels >
+-          kMinOpaquePixelPercentageForForeground * pixels_per_block) {
+-        foreground_blocks.push_back(block);
+-      }
+-      blocks_count++;
+-    }
+-  }
+-
+-  *transparency_ratio = static_cast<float>(transparent_pixels) /
+-                        (transparent_pixels + opaque_pixels);
+-  *background_ratio =
+-      1.0 - static_cast<float>(foreground_blocks.size()) / blocks_count;
+-}
++  bool IsSimpleInvert() const {
++    return a_ >= 0.98f && !(t_ < 0.1f && l_ < d_) &&
++           std::min(l_, d_) >= kPresentShare && !(x_ < 0.7f && p_ < 0.85f) &&
++           flat_share_ >= 0.95f && flat_top2_ >= 0.92f;
++  }
+ 
+-// Selects samples at regular intervals from a block of the image.
+-// Returns the opaque sampled pixels, and the number of transparent
+-// sampled pixels.
+-void DarkModeImageClassifier::GetBlockSamples(
+-    const SkPixmap& pixmap,
+-    const SkIRect& block,
+-    const int required_samples_count,
+-    std::vector<SkColor>* sampled_pixels,
+-    int* transparent_pixels_count) const {
+-  *transparent_pixels_count = 0;
+-
+-  DCHECK(pixmap.bounds().contains(block));
+-
+-  sampled_pixels->clear();
+-
+-  int cx = static_cast<int>(
+-      ceil(static_cast<float>(block.width()) / sqrt(required_samples_count)));
+-  int cy = static_cast<int>(
+-      ceil(static_cast<float>(block.height()) / sqrt(required_samples_count)));
+-
+-  for (int y = block.y(); y < block.bottom(); y += cy) {
+-    for (int x = block.x(); x < block.right(); x += cx) {
+-      SkColor new_sample = pixmap.getColor(x, y);
+-      if (IsColorTransparent(new_sample))
+-        (*transparent_pixels_count)++;
+-      else
+-        sampled_pixels->push_back(new_sample);
++  // The image needs a background that reads as light (or is transparent),
++  // or a single dominant, evenly lit color.
++  bool BackgroundPasses() const {
++    if (std::max(l_, d_) >= kBackgroundShare) {
++      return l_ >= d_ || t_ >= 0.1f;
++    }
++    std::unordered_map<int, int> buckets;
++    for (const Pixel& p : pixels_) {
++      if (!p.gray) {
++        buckets[QuantizeKey(p.r, p.g, p.b)]++;
++      }
++    }
++    if (buckets.empty()) {
++      return false;
+     }
++    const int key = std::max_element(buckets.begin(), buckets.end(),
++                                     [](const auto& a, const auto& b) {
++                                       return a.second < b.second;
++                                     })
++                        ->first;
++    float cr, cg, cb;
++    KeyCenter(key, &cr, &cg, &cb);
++    std::vector<float> cluster_lumas;
++    for (const Pixel& p : pixels_) {
++      if (!p.gray && Distance(p.r, p.g, p.b, cr, cg, cb) <= kColorDistance) {
++        cluster_lumas.push_back(p.luma);
++      }
++    }
++    if (static_cast<float>(cluster_lumas.size()) / pixels_.size() <
++        kBackgroundShare) {
++      return false;
++    }
++    float peak_center = 0.0f;
++    return Peak3(cluster_lumas, &peak_center) >= 0.9f && peak_center > 0.2f;
+   }
+-}
+ 
+-DarkModeImageClassifier::Features DarkModeImageClassifier::ComputeFeatures(
+-    const std::vector<SkColor>& sampled_pixels,
+-    const float transparency_ratio,
+-    const float background_ratio) const {
+-  int samples_count = static_cast<int>(sampled_pixels.size());
++  bool IsColorPreservingInvert() const {
++    const float n = pixels_.size();
+ 
+-  int color_pixels = 0;
+-  int high_luma_pixels = 0;
+-  int saturated_pixels = 0;
+-  int chromatic_pixels = 0;
+-  for (const SkColor& sample : sampled_pixels) {
+-    if (!IsColorGray(sample)) {
+-      color_pixels++;
++    // Channel histograms: K (occupied bins), E (entropy), S8 (top-8 share).
++    std::array<std::array<int, 64>, 3> hists = {};
++    for (const Pixel& p : pixels_) {
++      hists[0][Bin(p.r, 64)]++;
++      hists[1][Bin(p.g, 64)]++;
++      hists[2][Bin(p.b, 64)]++;
+     }
+-
+-    if (IsColorLight(sample)) {
+-      high_luma_pixels++;
++    int k = 0;
++    float e = 0.0f;
++    float s8 = 1.0f;
++    for (auto& hist : hists) {
++      int occupied = 0;
++      float entropy = 0.0f;
++      for (int count : hist) {
++        const float share = count / n;
++        if (share >= 0.005f) {
++          ++occupied;
++        }
++        if (count > 0) {
++          entropy -= share * std::log2(share);
++        }
++      }
++      std::sort(hist.begin(), hist.end(), std::greater<int>());
++      int top8 = 0;
++      for (size_t i = 0; i < 8; ++i) {
++        top8 += hist[i];
++      }
++      k = std::max(k, occupied);
++      e = std::max(e, entropy / 6.0f);
++      s8 = std::min(s8, top8 / n);
+     }
+-
+-    if (IsColorSaturated(sample)) {
+-      saturated_pixels++;
++    const bool tight = s8 >= 0.9196f && k <= 16 && e <= 0.55f;
++    if (!tight || cf_ < 0.04f || l_ + d_ + cf_ < 0.9f || x_ < 0.97f) {
++      return false;
+     }
+ 
+-    if (IsColorChromatic(sample)) {
+-      chromatic_pixels++;
++    // Hue coherence and concentration around the mean color.
++    float vx = 0.0f, vy = 0.0f, total_chroma = 0.0f;
++    float mr = 0.0f, mg = 0.0f, mb = 0.0f;
++    for (const Pixel& p : pixels_) {
++      if (p.gray) {
++        continue;
++      }
++      const float max = std::max({p.r, p.g, p.b});
++      float hue;
++      if (max == p.r) {
++        hue = std::fmod((p.g - p.b) / p.chroma + 6.0f, 6.0f);
++      } else if (max == p.g) {
++        hue = (p.b - p.r) / p.chroma + 2.0f;
++      } else {
++        hue = (p.r - p.g) / p.chroma + 4.0f;
++      }
++      const float angle = hue * std::numbers::pi_v<float> / 3.0f;
++      vx += p.chroma * std::cos(angle);
++      vy += p.chroma * std::sin(angle);
++      total_chroma += p.chroma;
++      mr += p.chroma * p.r;
++      mg += p.chroma * p.g;
++      mb += p.chroma * p.b;
++    }
++    if (total_chroma <= 0.0f) {
++      return false;
++    }
++    if (std::sqrt(vx * vx + vy * vy) / total_chroma < 0.9f) {
++      return false;
++    }
++    mr /= total_chroma;
++    mg /= total_chroma;
++    mb /= total_chroma;
++    float near_mean = 0.0f;
++    for (const Pixel& p : pixels_) {
++      if (!p.gray && Distance(p.r, p.g, p.b, mr, mg, mb) <= kColorDistance) {
++        near_mean += p.chroma;
++      }
++    }
++    if (near_mean / total_chroma < 0.91f) {
++      return false;
+     }
+-  }
+-
+-  ColorMode color_mode = (color_pixels > samples_count / 100)
+-                             ? ColorMode::kColor
+-                             : ColorMode::kGrayscale;
+ 
+-  DarkModeImageClassifier::Features features;
+-  features.is_colorful = color_mode == ColorMode::kColor;
+-  features.color_buckets_ratio =
+-      ComputeColorBucketsRatio(sampled_pixels, color_mode);
+-  features.transparency_ratio = transparency_ratio;
+-  features.background_ratio = background_ratio;
+-  features.high_luminance_ratio =
+-      static_cast<float>(high_luma_pixels) / samples_count;
+-  features.saturated_pixel_ratio =
+-      static_cast<float>(saturated_pixels) / samples_count;
+-  features.chromatic_pixel_ratio =
+-      static_cast<float>(chromatic_pixels) / samples_count;
++    if (BlockRangeFires()) {
++      return false;
++    }
+ 
+-  return features;
+-}
++    // Flat chromatic pixels and their palette.
++    struct Flat {
++      float r, g, b, chroma;
++    };
++    std::vector<Flat> flat;
++    int chromatic = 0;
++    for (int y = 0; y < height_; ++y) {
++      for (int x = 0; x < width_; ++x) {
++        const Pixel& p = At(x, y);
++        if (p.gray) {
++          continue;
++        }
++        ++chromatic;
++        if (x == 0 || y == 0 || x == width_ - 1 || y == height_ - 1) {
++          continue;
++        }
++        if (AllNeighbors(x, y, [&p](const Pixel& q) {
++              return !q.gray && std::abs(q.r - p.r) + std::abs(q.g - p.g) +
++                                        std::abs(q.b - p.b) <=
++                                    kFlatChromaDistance;
++            })) {
++          flat.push_back({p.r, p.g, p.b, p.chroma});
++        }
++      }
++    }
++    if (chromatic == 0 ||
++        static_cast<float>(flat.size()) / chromatic < 0.2165f ||
++        flat_top2_ < 0.92f) {
++      return false;
++    }
+ 
+-float DarkModeImageClassifier::ComputeColorBucketsRatio(
+-    const std::vector<SkColor>& sampled_pixels,
+-    const ColorMode color_mode) const {
+-  std::set<uint16_t> buckets;
+-
+-  // If image is in color, use 4 bits per color channel, otherwise 4 bits for
+-  // illumination.
+-  if (color_mode == ColorMode::kColor) {
+-    for (const SkColor& sample : sampled_pixels) {
+-      uint16_t bucket = ((SkColorGetR(sample) >> 4) << 8) +
+-                        ((SkColorGetG(sample) >> 4) << 4) +
+-                        ((SkColorGetB(sample) >> 4));
+-      buckets.insert(bucket);
+-    }
+-  } else {
+-    for (const SkColor& sample : sampled_pixels) {
+-      uint16_t illumination =
+-          (SkColorGetR(sample) * 5 + SkColorGetG(sample) * 3 +
+-           SkColorGetB(sample) * 2) /
+-          10;
+-      buckets.insert(illumination / 16);
++    std::unordered_map<int, float> weights;
++    float flat_weight = 0.0f;
++    for (const Flat& f : flat) {
++      weights[QuantizeKey(f.r, f.g, f.b)] += f.chroma;
++      flat_weight += f.chroma;
++    }
++    if (flat_weight <= 0.0f) {
++      return false;
+     }
++    std::vector<std::pair<int, float>> sorted(weights.begin(), weights.end());
++    std::sort(sorted.begin(), sorted.end(),
++              [](const auto& a, const auto& b) { return a.second > b.second; });
++    struct Rgb {
++      float r, g, b;
++    };
++    std::vector<Rgb> palette;
++    for (const auto& [key, weight] : sorted) {
++      if (palette.size() >= 8) {
++        break;
++      }
++      Rgb c;
++      KeyCenter(key, &c.r, &c.g, &c.b);
++      bool distinct = true;
++      for (const Rgb& q : palette) {
++        if (Distance(c.r, c.g, c.b, q.r, q.g, q.b) < kColorDistance) {
++          distinct = false;
++          break;
++        }
++      }
++      if (distinct) {
++        palette.push_back(c);
++      }
++    }
++    std::vector<float> assigned(palette.size(), 0.0f);
++    float assigned_total = 0.0f;
++    for (const Flat& f : flat) {
++      for (size_t i = 0; i < palette.size(); ++i) {
++        if (Distance(f.r, f.g, f.b, palette[i].r, palette[i].g,
++                     palette[i].b) <= kColorDistance) {
++          assigned[i] += f.chroma;
++          assigned_total += f.chroma;
++          break;
++        }
++      }
++    }
++    size_t palette_size = palette.size();
++    float running = 0.0f;
++    for (size_t i = 0; i < assigned.size(); ++i) {
++      running += assigned[i];
++      if (running >= 0.9f * flat_weight) {
++        palette_size = i + 1;
++        break;
++      }
++    }
++    const bool covered = assigned_total >= 0.95f * flat_weight;
++    const size_t effective_size =
++        palette_size + (std::min(l_, d_) >= 0.1f ? 1 : 0);
++    return covered && effective_size >= 2 && effective_size <= 6;
++  }
++
++  // True when blocks made mostly of mid-tone gray (gray, but neither dark nor
++  // light) differ in brightness, which points to shading rather than a flat
++  // icon.
++  bool BlockRangeFires() const {
++    const int side = std::max(4, std::min(width_, height_) / 8);
++    int blocks = 0;
++    float min_mean = 1.0f, max_mean = 0.0f;
++    for (int by = 0; by < height_; by += side) {
++      for (int bx = 0; bx < width_; bx += side) {
++        int count = 0, gray = 0;
++        float luma = 0.0f;
++        for (int y = by; y < std::min(height_, by + side); ++y) {
++          for (int x = bx; x < std::min(width_, bx + side); ++x) {
++            const Pixel& p = At(x, y);
++            ++count;
++            if (p.gray && p.luma > kDarkLuma && p.luma < kLightLuma) {
++              ++gray;
++              luma += p.luma;
++            }
++          }
++        }
++        if (count == 0 || gray < 0.52f * count) {
++          continue;
++        }
++        const float mean = luma / gray;
++        min_mean = std::min(min_mean, mean);
++        max_mean = std::max(max_mean, mean);
++        ++blocks;
++      }
++    }
++    return blocks >= 6 && max_mean - min_mean > 0.05f;
+   }
+ 
+-  // Using 4 bit per channel representation of each color bucket, there would be
+-  // 2^4 buckets for grayscale images and 2^12 for color images.
+-  constexpr std::array<float, 2> kMaxBuckets = {16, 4096};
+-  return static_cast<float>(buckets.size()) /
+-         kMaxBuckets[color_mode == ColorMode::kColor];
+-}
++  int width_ = 0;
++  int height_ = 0;
++  std::vector<Pixel> pixels_ ALLOW_DISCOURAGED_TYPE("Local scratch data");
++
++  float a_ = 0.0f;
++  float d_ = 0.0f;
++  float l_ = 0.0f;
++  float t_ = 0.0f;
++  float cf_ = 0.0f;
++  float x_ = 1.0f;
++  float p_ = 1.0f;
++  float flat_share_ = 0.0f;
++  float flat_top2_ = 0.0f;
++};
+ 
+-DarkModeResult DarkModeImageClassifier::ClassifyWithFeatures(
+-    const Features& features) const {
+-  DarkModeResult result = ClassifyUsingDecisionTree(features);
+-
+-  // If decision tree cannot decide, we use a neural network to decide whether
+-  // to filter or not based on all the features.
+-  if (result == DarkModeResult::kNotClassified) {
+-    darkmode_tfnative_model::FixedAllocations nn_temp;
+-    float nn_out;
+-
+-    // The neural network expects these features to be in a specific order
+-    // within float array. Do not change the order here without also changing
+-    // the neural network code!
+-    float feature_list[]{
+-        features.is_colorful ? 1.0f : 0.0f, features.color_buckets_ratio,
+-        features.transparency_ratio, features.background_ratio};
+-
+-    darkmode_tfnative_model::Inference(feature_list,
+-                                       base::span_from_ref(nn_out), &nn_temp);
+-    result = nn_out > 0 ? DarkModeResult::kApplyFilter
+-                        : DarkModeResult::kDoNotApplyFilter;
+-  }
++}  // namespace
+ 
+-  return result;
+-}
++DarkModeImageClassifier::DarkModeImageClassifier() = default;
+ 
+-DarkModeResult DarkModeImageClassifier::ClassifyUsingDecisionTree(
+-    const DarkModeImageClassifier::Features& features) const {
+-  // Skip filtering for images that have transparent background and whose
+-  // foreground is predominantly light. Inverting such images would make
+-  // visible pixels darker, causing them to merge with dark background, so do
+-  // not apply filter.
+-  if (features.transparency_ratio > kFeatureTransparencyRatioThreshold &&
+-      features.high_luminance_ratio > kFeatureHighLuminanceThreshold) {
+-    return DarkModeResult::kDoNotApplyFilter;
+-  }
+-
+-  // Skip filtering for images with a limited palette dominated by highly
+-  // saturated colors. Inverting such images would replace their semantic
+-  // colors with the complements, which is usually wrong (a saturated red
+-  // should not become teal). Use the upper bucket threshold to remain
+-  // robust to compression artifacts that can inflate the bucket count.
+-  if (features.is_colorful &&
+-      features.color_buckets_ratio <
+-          kFeatureHighColorCountThreshold[features.is_colorful] &&
+-      features.saturated_pixel_ratio > kFeatureHighSaturationRatioThreshold) {
+-    return DarkModeResult::kDoNotApplyFilter;
+-  }
+-
+-  // Also skip images with a mostly-light field and a smaller saturated
+-  // region. These have a low overall saturated_pixel_ratio because light
+-  // pixels dominate, but the combination of few colors, high luminance, and
+-  // some saturated content indicates an asset whose colors carry meaning
+-  // and should be preserved rather than inverted.
+-  if (features.is_colorful &&
+-      features.color_buckets_ratio <
+-          kFeatureHighColorCountThreshold[features.is_colorful] &&
+-      features.high_luminance_ratio > kFeatureHighLuminanceThreshold &&
+-      features.saturated_pixel_ratio > kFeatureLowSaturationRatioThreshold) {
+-    return DarkModeResult::kDoNotApplyFilter;
+-  }
+-
+-  // Skip limited-palette colorful images whose pixels are mostly chromatic
+-  // (muted / mid-tone hues), e.g. emotes, stickers, or character art. Their
+-  // semantic hue must be preserved. Grayscale text and JPEG chroma noise
+-  // stay below |kFeatureChromaticPixelRatioThreshold| and are still inverted.
+-  if (features.is_colorful &&
+-      features.color_buckets_ratio <
+-          kFeatureHighColorCountThreshold[features.is_colorful] &&
+-      features.chromatic_pixel_ratio > kFeatureChromaticPixelRatioThreshold) {
+-    return DarkModeResult::kDoNotApplyFilter;
+-  }
+-
+-  // Very few colors means it's not a photo, apply the filter.
+-  if (features.color_buckets_ratio <
+-      kFeatureLowColorCountThreshold[features.is_colorful]) {
+-    return DarkModeResult::kApplyFilter;
+-  }
+-
+-  // Too many colors means it's probably photorealistic, do not apply it.
+-  if (features.color_buckets_ratio >
+-      kFeatureHighColorCountThreshold[features.is_colorful]) {
+-    return DarkModeResult::kDoNotApplyFilter;
+-  }
++DarkModeImageClassifier::~DarkModeImageClassifier() = default;
+ 
+-  // In-between, decision tree cannot give a precise result.
+-  return DarkModeResult::kNotClassified;
++DarkModeImageClassifier::Result DarkModeImageClassifier::Classify(
++    const SkPixmap& pixmap,
++    const SkIRect& src) const {
++  // Empty pixmap or |src| out of bounds cannot be classified.
++  SkIRect bounds = pixmap.bounds();
++  if (src.isEmpty() || bounds.isEmpty() || !bounds.contains(src) ||
++      !pixmap.addr()) {
++    return Result::kNone;
++  }
++  Analysis analysis(pixmap, src);
++  if (analysis.empty()) {
++    return Result::kNone;
++  }
++  return analysis.Classify();
+ }
+ 
+ }  // namespace blink
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_image_classifier.h
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_image_classifier.h
+@@ -5,98 +5,43 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_PLATFORM_GRAPHICS_DARK_MODE_IMAGE_CLASSIFIER_H_
+ #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_GRAPHICS_DARK_MODE_IMAGE_CLASSIFIER_H_
+ 
+-#include <optional>
+-#include <vector>
++#include <cstdint>
+ 
+-#include "base/gtest_prod_util.h"
+-#include "third_party/blink/renderer/platform/graphics/dark_mode_types.h"
+ #include "third_party/blink/renderer/platform/platform_export.h"
+ #include "third_party/skia/include/core/SkPixmap.h"
+ #include "third_party/skia/include/core/SkRect.h"
+ 
+ namespace blink {
+ 
+-FORWARD_DECLARE_TEST(DarkModeImageClassifierTest, BlockSamples);
+-FORWARD_DECLARE_TEST(DarkModeImageClassifierTest, FeaturesAndClassification);
+-
+-// This class is not threadsafe as the cache used for storing classification
+-// results is not threadsafe. So it can be used only in blink main thread.
++// Rime: adaptive dark mode image classifier, after Safari's rules. Only small
++// images and sprites reach it (photos are filtered out by size before). It
++// decides between leaving the image alone, a plain invert, and an invert that
++// keeps hues (invert followed by a 180 degree hue rotation).
++//
++// Every pixel is composited on white first. The features are:
++//   A   share of gray pixels (max - min channel <= 0.12)
++//   D/L share of gray pixels with luma <= 0.2 / >= 0.85
++//   T   share of (nearly) transparent pixels
++//   Cf  1 - A
++//   X   how much of the dark/light gray pixels is at the extremes
++//   P   how peaked the dark/light luma histograms are
++//   flat share / flat top-2: luma spread of gray pixels in flat regions
++//   K, E, S8: occupied bins, entropy and top-8 share of the channel histograms
++//   hue coherence, palette size: how few, how related the colors are
++//
++// Thread-safe: holds no state.
+ class PLATFORM_EXPORT DarkModeImageClassifier {
+  public:
+-  DarkModeImageClassifier();
+-  ~DarkModeImageClassifier();
+-
+-  struct Features {
+-    // True if the image is in color, false if it is grayscale.
+-    bool is_colorful;
+-
+-    // Ratio of the number of bucketed colors used in the image to all
+-    // possibilities. Color buckets are represented with 4 bits per color
+-    // channel.
+-    float color_buckets_ratio;
+-
+-    // How much of the image is transparent or considered part of the
+-    // background.
+-    float transparency_ratio;
+-    float background_ratio;
+-
+-    // Ratio of high luminance pixels to all sampled pixels in the image.
+-    float high_luminance_ratio;
+-
+-    // Ratio of highly saturated (vivid) pixels to all sampled pixels in the
+-    // image. Used to detect images dominated by vivid flat colors whose
+-    // colors carry meaning and should be preserved rather than inverted.
+-    float saturated_pixel_ratio;
+-
+-    // Ratio of chromatic (non-near-gray) pixels to all sampled pixels in the
+-    // image. Uses a low chroma threshold so it counts both vivid colors and
+-    // muted / mid-tone colors that still carry hue information. Distinct
+-    // from |saturated_pixel_ratio|, which counts only highly saturated
+-    // pixels.
+-    float chromatic_pixel_ratio;
++  enum class Result : uint8_t {
++    kNone,
++    kSimpleInvert,
++    kColorPreservingInvert,
+   };
+ 
+-  DarkModeResult Classify(const SkPixmap& pixmap, const SkIRect& src) const;
++  DarkModeImageClassifier();
++  ~DarkModeImageClassifier();
+ 
+- private:
+-  DarkModeResult ClassifyWithFeatures(const Features& features) const;
+-  DarkModeResult ClassifyUsingDecisionTree(const Features& features) const;
+-
+-  enum class ColorMode { kColor = 0, kGrayscale = 1 };
+-
+-  std::optional<Features> GetFeatures(const SkPixmap& pixmap,
+-                                      const SkIRect& src) const;
+-  // Extracts a sample set of pixels (|sampled_pixels|), |transparency_ratio|,
+-  // and |background_ratio|.
+-  void GetSamples(const SkPixmap& pixmap,
+-                  const SkIRect& src,
+-                  std::vector<SkColor>* sampled_pixels,
+-                  float* transparency_ratio,
+-                  float* background_ratio) const;
+-  // Gets the |required_samples_count| for a specific |block| of the given
+-  // pixmap, and returns |sampled_pixels| and |transparent_pixels_count|.
+-  void GetBlockSamples(const SkPixmap& pixmap,
+-                       const SkIRect& block,
+-                       const int required_samples_count,
+-                       std::vector<SkColor>* sampled_pixels,
+-                       int* transparent_pixels_count) const;
+-
+-  // Given |sampled_pixels|, |transparency_ratio|, and |background_ratio| for an
+-  // image, computes and returns the features required for classification.
+-  Features ComputeFeatures(const std::vector<SkColor>& sampled_pixels,
+-                           const float transparency_ratio,
+-                           const float background_ratio) const;
+-
+-  // Receives sampled pixels and color mode, and returns the ratio of color
+-  // buckets count to all possible color buckets. If image is in color, a color
+-  // bucket is a 4 bit per channel representation of each RGB color, and if it
+-  // is grayscale, each bucket is a 4 bit representation of luminance.
+-  float ComputeColorBucketsRatio(const std::vector<SkColor>& sampled_pixels,
+-                                 const ColorMode color_mode) const;
+-
+-  FRIEND_TEST_ALL_PREFIXES(DarkModeImageClassifierTest, BlockSamples);
+-  FRIEND_TEST_ALL_PREFIXES(DarkModeImageClassifierTest,
+-                           FeaturesAndClassification);
++  Result Classify(const SkPixmap& pixmap, const SkIRect& src) const;
+ };
+ 
+ }  // namespace blink
