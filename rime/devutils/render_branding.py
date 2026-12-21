@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 # You can use, redistribute, and/or modify this source code under
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
-"""Renders Rime's branding from assets/rime-icon-flat.svg into rime/resources.
+"""Renders Rime's branding from resources/branding into rime/resources.
 
-Every bitmap is rasterized from the SVG at its final pixel size, by a headless
+app_icon.svg, the mark on its rounded square, gives the app, document and
+Start tile icons and the full-color logos. logo.svg, the mark on its own, gives
+the monochrome logos, the browser's vector icons and the favicons.
+
+Every bitmap is rasterized from the SVGs at its final pixel size, by a headless
 Chromium, instead of being scaled down from one large image, so small icons
 stay sharp. The vector icons Chromium draws itself (.icon files) are converted
 from the same paths. The outputs are committed, so builds don't need this.
@@ -24,7 +28,9 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE_SVG = ROOT / 'assets' / 'rime-icon-flat.svg'
+BRANDING = ROOT / 'resources' / 'branding'
+APP_ICON_SVG = BRANDING / 'app_icon.svg'
+LOGO_SVG = BRANDING / 'logo.svg'
 OUT = ROOT / 'rime' / 'resources'
 HELIUM_BRANDING = ROOT / 'helium-chromium' / 'resources' / 'branding'
 DEFAULT_CHROME = ROOT / 'build' / 'src' / 'out' / 'Default' / 'chrome.exe'
@@ -36,66 +42,82 @@ APP_MARGIN = 0.02
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 72, 96, 128, 256)
 # Grey of Chromium's monochrome product logo.
 MONO_GREY = '#3C4044'
-# At or below this many pixels the glyph's chevrons blur together, so a
-# simpler glyph with the same hexagon and six arms is drawn instead.
-SMALL_SIZE = 22
+
+
+def _paths(parent):
+    """The (fill, d) of each <path> directly in `parent`."""
+    return [(path.get('fill'), path.get('d')) for path in parent.findall(f'{SVG_NS}path')]
+
+
+def _viewbox(root):
+    return [float(v) for v in root.get('viewBox').replace(',', ' ').split()]
 
 
 class Logo:
-    """The tile and glyph paths of the source SVG."""
+    """The mark from logo.svg, and the tile and placed mark from app_icon.svg.
 
-    def __init__(self, svg_path):
-        root = ET.parse(svg_path).getroot()
-        tile = root.find(f'{SVG_NS}path')
-        group = root.find(f'{SVG_NS}g')
-        self.tile_color = tile.get('fill')
-        self.tile_d = tile.get('d')
-        self.glyph_ds = [p.get('d') for p in group.findall(f'{SVG_NS}path')]
-        # The glyph is drawn in a 400 unit box placed with a uniform scale.
-        match = re.fullmatch(r'translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)',
-                             group.get('transform'))
-        tx, ty, s = (float(v) for v in match.groups())
-        assert tx == ty, 'the glyph is expected to be centered'
-        self.glyph_offset = tx
-        self.glyph_scale = s
-        self.size = float(root.get('width'))
+    Only the drawing is read: the files' <metadata> is left out of everything
+    rendered from them."""
 
-    def _glyph(self, fill, small):
-        """The glyph's markup in its 400 unit box."""
-        if not small:
-            paths = ''.join(f'<path d="{d}"/>' for d in self.glyph_ds)
-            return f'<g fill="{fill}" fill-rule="evenodd">{paths}</g>'
-        # A pointy-top hexagon with a round hole, and six arms along the
-        # directions of the full glyph's chevrons.
-        def polar(r, degrees):
-            a = math.radians(degrees)
-            return f'{200 + r * math.cos(a):.2f}', f'{200 + r * math.sin(a):.2f}'
-        hexagon = ' '.join(','.join(polar(124, a)) for a in range(30, 390, 60))
-        arms = ''.join('<line x1="200" y1="200" x2="{}" y2="{}"/>'.format(*polar(186, a))
-                       for a in range(0, 360, 60))
-        return (
-            '<mask id="hole"><rect width="400" height="400" fill="#fff"/>'
-            '<circle cx="200" cy="200" r="54" fill="#000"/></mask>'
-            f'<g mask="url(#hole)"><g stroke="{fill}" stroke-width="44" '
-            f'stroke-linecap="round">{arms}</g><polygon points="{hexagon}" '
-            f'fill="{fill}" stroke="{fill}" stroke-width="24" '
-            'stroke-linejoin="round"/></g>')
+    def __init__(self, logo_svg, app_svg):
+        logo = ET.parse(logo_svg).getroot()
+        x, y, w, h = _viewbox(logo)
+        assert (x, y, w, h) == (0, 0, w, w), 'logo.svg is expected to be square'
+        self.mark_box = w
+        self.mark_color = _paths(logo)[0][0]
+        self.mark_ds = [d for _, d in _paths(logo)]
+        # The square around the mark's center that just holds it, for logos
+        # that fill their canvas.
+        xs, ys = [], []
+        for d in self.mark_ds:
+            for command in path_to_icon(d, lambda p: p):
+                xs += command[1::2][-1:] if command[0] != 'CLOSE' else []
+                ys += command[2::2][-1:] if command[0] != 'CLOSE' else []
+        half = max(max(xs) - w / 2, w / 2 - min(xs), max(ys) - w / 2, w / 2 - min(ys))
+        self.mark_half = math.ceil(half)
 
-    def color_svg(self, margin=0.0, small=False):
-        """The full icon, with `margin` of the size added around it."""
+        app = ET.parse(app_svg).getroot()
+        x, y, w, h = _viewbox(app)
+        assert (x, y, w) == (0, 0, h), 'app_icon.svg is expected to be square'
+        self.size = w
+        (self.tile_color, self.tile_d), = _paths(app)
+        group = app.find(f'{SVG_NS}g')
+        match = re.fullmatch(r'translate\(([\d.]+)[ ,]+([\d.]+)\)\s*scale\(([\d.]+)\)',
+                             group.get('transform').strip())
+        tx, ty, scale = (float(v) for v in match.groups())
+        assert tx == ty, 'the mark is expected to be centered'
+        self.glyph_offset, self.glyph_scale = tx, scale
+        self.glyph_color = _paths(group)[0][0]
+        assert [d for _, d in _paths(group)] == self.mark_ds, \
+            'app_icon.svg is expected to hold the same mark as logo.svg'
+
+    def _mark(self, fill):
+        paths = ''.join(f'<path d="{d}"/>' for d in self.mark_ds)
+        return f'<g fill="{fill}">{paths}</g>'
+
+    def color_svg(self, margin=0.0):
+        """The app icon, with `margin` of its size added around it."""
         pad = self.size * margin
         box = self.size + 2 * pad
         return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-pad} {-pad} '
                 f'{box} {box}"><path fill="{self.tile_color}" d="{self.tile_d}"/>'
                 f'<g transform="translate({self.glyph_offset} {self.glyph_offset}) '
-                f'scale({self.glyph_scale})">{self._glyph("#fff", small)}</g></svg>')
+                f'scale({self.glyph_scale})">{self._mark(self.glyph_color)}</g></svg>')
 
-    def glyph_svg(self, fill, small=False):
-        """The glyph alone in one color, for monochrome logos."""
-        # The small glyph's round caps reach 8 units past its box.
-        box = '-8 -8 416 416' if small else '9.34 9.34 381.32 381.32'
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}">'
-                f'{self._glyph(fill, small)}</svg>')
+    def mark_box_str(self):
+        """The viewBox of the square that just holds the mark."""
+        c, r = self.mark_box / 2, self.mark_half
+        return f'{c - r:g} {c - r:g} {2 * r:g} {2 * r:g}'
+
+    def glyph_svg(self, fill=None):
+        """The mark alone in one color (its own by default), filling the box."""
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{self.mark_box_str()}">'
+                f'{self._mark(fill or self.mark_color)}</svg>')
+
+    def logo_svg(self):
+        """The mark as logo.svg draws it, in its own margin."""
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.mark_box:g} '
+                f'{self.mark_box:g}">{self._mark(self.mark_color)}</svg>')
 
 
 def rasterize(chrome, jobs):
@@ -225,20 +247,21 @@ def write_icon(path, canvas, paths):
             lines.append(', '.join([command[0], *(_fmt(v) for v in command[1:])]) + ',')
     lines[-1] = lines[-1].rstrip(',')
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    path.write_bytes(('\n'.join(lines) + '\n').encode())
 
 
 # -- Composites ---------------------------------------------------------------
 
-def replace_wordmark_glyph(source, glyph):
-    """Swaps the logo at the left of a Helium wordmark for `glyph`."""
-    image = Image.open(source).convert('RGBA')
-    h = image.height
-    # Helium's logo ends before 0.3 of the width, where the name begins.
-    cut = int(image.width * 0.29)
-    image.paste((0, 0, 0, 0), (0, 0, cut, h))
-    image.alpha_composite(glyph, (round(h / 8), (h - glyph.height) // 2))
-    return image
+def wordmark_svg(logo, color):
+    """The mark and the name, on the 140 x 32 canvas of Helium's wordmark."""
+    # The name sits where Helium's does: starting at 43, with its baseline at
+    # 27 and capitals 22 pixels tall.
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 32">'
+            f'<svg x="3" y="2" width="28" height="28" viewBox="{logo.mark_box_str()}">'
+            f'{logo._mark(color)}</svg>'
+            f'<text x="43" y="27" fill="{color}" font-size="31.5" font-weight="600" '
+            'font-family="Segoe UI Variable Display, Segoe UI, sans-serif">Rime</text>'
+            '</svg>')
 
 
 def make_document(icon):
@@ -275,33 +298,31 @@ def main():
     parser.add_argument('--chrome', type=Path, default=DEFAULT_CHROME)
     args = parser.parse_args()
 
-    logo = Logo(SOURCE_SVG)
+    logo = Logo(LOGO_SVG, APP_ICON_SVG)
 
-    def app_at(size):
-        return logo.color_svg(APP_MARGIN, small=size <= SMALL_SIZE)
-
-    app = app_at(1024)
+    app = logo.color_svg(APP_MARGIN)
     flat = logo.color_svg()
     # Windows Start tiles show the logo small on a colored square.
     tile = logo.color_svg(margin=0.75)
+    mark = logo.logo_svg()
 
     jobs = {}
     for size in (16, 24, 32, 48, 64, 128, 256):
-        jobs[f'product_icon/{size}x{size}.png'] = (app_at(size), size, size)
+        jobs[f'product_icon/{size}x{size}.png'] = (app, size, size)
     for size in ICO_SIZES:
-        jobs[f'ico/app_{size}.png'] = (app_at(size), size, size)
+        jobs[f'ico/app_{size}.png'] = (app, size, size)
     jobs['raw.png'] = (app, 1024, 1024)
     jobs['document_source.png'] = (flat, 512, 512)
-    jobs['favicon_product_16.png'] = (logo.color_svg(small=True), 16, 16)
-    jobs['favicon_product_32.png'] = (flat, 32, 32)
-    jobs['onboarding_favicon.png'] = (flat, 128, 128)
+    jobs['favicon_product_16.png'] = (logo.glyph_svg(), 16, 16)
+    jobs['favicon_product_32.png'] = (logo.glyph_svg(), 32, 32)
+    jobs['onboarding_favicon.png'] = (mark, 128, 128)
     jobs['tiles/Logo.png'] = (tile, 600, 600)
     jobs['tiles/SmallLogo.png'] = (tile, 176, 176)
-    jobs['product_logo_22_mono.png'] = (logo.glyph_svg(MONO_GREY, small=True), 22, 22)
-    for scale in (1, 2):
-        size = 27 * scale
-        jobs[f'glyph_black_{scale}x.png'] = (logo.glyph_svg('#000'), size, size)
-        jobs[f'glyph_white_{scale}x.png'] = (logo.glyph_svg('#fff'), size, size)
+    jobs['product_logo_22_mono.png'] = (logo.glyph_svg(MONO_GREY), 22, 22)
+    for suffix, color in (('', '#000'), ('_white', '#fff')):
+        for scale, helium_suffix in ((1, ''), (2, '_200')):
+            jobs[f'product_logo{suffix}{helium_suffix}.png'] = (
+                wordmark_svg(logo, color), 140 * scale, 32 * scale)
 
     images = dict(zip(jobs, rasterize(args.chrome, list(jobs.values()))))
 
@@ -335,30 +356,33 @@ def main():
              [document.resize((s, s), Image.LANCZOS) if s >= 32 else images[f'ico/app_{s}.png']
               for s in ICO_SIZES])
 
-    for suffix, color in (('', 'black'), ('_white', 'white')):
-        for scale, helium_suffix in ((1, ''), (2, '_200')):
-            save(f'product_logo{suffix}{helium_suffix}.png',
-                 replace_wordmark_glyph(
-                     HELIUM_BRANDING / f'product_logo{suffix}{helium_suffix}.png',
-                     images[f'glyph_{color}_{scale}x.png']))
+    for suffix in ('', '_white'):
+        for helium_suffix in ('', '_200'):
+            name = f'product_logo{suffix}{helium_suffix}.png'
+            save(name, images[name])
 
-    (generated / 'product_logo.svg').write_text(flat + '\n', encoding='utf-8')
+    (generated / 'product_logo.svg').write_bytes((flat + '\n').encode())
 
     # Vector icons. The monochrome one fills a 56 unit canvas like Helium's,
     # and takes its color from where it's drawn.
-    s = 54 / 381.32
-    mono = [(None, [c for d in logo.glyph_ds for c in path_to_icon(
-        d, lambda p: ((p[0] - 9.34) * s + 1, (p[1] - 9.34) * s + 1))])]
+    low = logo.mark_box / 2 - logo.mark_half
+    s = 54 / (2 * logo.mark_half)
+    mono = [(None, [c for d in logo.mark_ds for c in path_to_icon(
+        d, lambda p: ((p[0] - low) * s + 1, (p[1] - low) * s + 1))])]
     write_icon(generated / 'product_logo.icon', 56, mono)
     k = 256 / logo.size
     o, g = logo.glyph_offset, logo.glyph_scale
-    tile_rgb = tuple(int(logo.tile_color[i:i + 2], 16) for i in (1, 3, 5))
+
+    def argb(color):
+        return (0xFF, *(int(color[i:i + 2], 16) for i in (1, 3, 5)))
+
     color = [
-        ((0xFF, *tile_rgb), path_to_icon(logo.tile_d, lambda p: (p[0] * k, p[1] * k))),
-        ((0xFF, 0xFF, 0xFF, 0xFF), [c for d in logo.glyph_ds for c in path_to_icon(
+        (argb(logo.tile_color), path_to_icon(logo.tile_d, lambda p: (p[0] * k, p[1] * k))),
+        (argb(logo.glyph_color), [c for d in logo.mark_ds for c in path_to_icon(
             d, lambda p: ((o + p[0] * g) * k, (o + p[1] * g) * k))]),
     ]
     write_icon(generated / 'product_logo_color.icon', 256, color)
+
     print(f'Wrote {sum(1 for _ in generated.rglob("*") if _.is_file())} files to {generated}')
 
 

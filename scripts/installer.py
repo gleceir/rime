@@ -15,6 +15,8 @@ from pathlib import Path
 import filescfg
 import helium_version
 
+from rime.utils import rime_installer
+
 from . import HELIUM_REPO, ROOT_DIR, SOURCE_TREE
 
 _ICON_PATH = SOURCE_TREE / 'chrome' / 'app' / 'theme' / 'chromium' / 'win' / 'chromium.ico'
@@ -52,7 +54,7 @@ def _build_nsis_installer(version, arch, build_outputs, output_file):
         f'-DICON_FILE={_ICON_PATH}',
         f'-DOUTPUT_FILE={output_file}',
         f'-DLICENSE_FILE={ROOT_DIR / "LICENSE"}',
-        str(ROOT_DIR / 'installer' / 'helium.nsi'),
+        str(rime_installer.nsi_script(ROOT_DIR / 'installer' / 'helium.nsi', ROOT_DIR / 'build')),
     ]
 
     subprocess.run(cmd, check=True)

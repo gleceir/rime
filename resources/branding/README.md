@@ -7,15 +7,12 @@
 
 Brand color: `#2A84A4`. To recolor, change the `fill` values in the SVG.
 
-## Where these are not wired in yet
+## Where these are used
 
-The build still takes its icons from Helium. `resources/generate_resources.txt` turns
-`helium-chromium/resources/branding/app_icon/raw.png` into `generated/app.ico`, and
-`helium-chromium/resources/branding/app_icon/file.png` into `generated/document.ico`.
-`resources/platform_resources.txt` then copies those `.ico` files over Chromium's
-`chrome/app/theme/chromium/win/` icons.
-
-To switch to Rime's icon, render `app_icon.svg` to PNG (at least 256 × 256),
-and point those `generate_resources.txt` lines at the rendered files instead of
-the Helium ones. The installer icon (`ICON_FILE` in `installer/helium.nsi`) needs
-the same `.ico`.
+[`rime/devutils/render_branding.py`](../../rime/devutils/render_branding.py)
+renders both files into `rime/resources/generated/`, and
+`rime/resources/rime_resources.txt` copies the results over Helium's icons in
+the source tree. `app_icon.svg` gives the app, document and installer icons, the
+Start tiles and the full-color logos; `logo.svg` gives the monochrome logos, the
+browser's vector icons, the favicons and the welcome page logo. See "Changing
+the icon" in [`rime/README.md`](../../rime/README.md).

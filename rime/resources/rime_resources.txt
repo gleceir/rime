@@ -1,6 +1,6 @@
 # Rime's branding, copied over Helium's and the Windows resources after both.
-# Everything in generated/ comes from assets/rime-icon-flat.svg; rerun
-# rime/devutils/render_branding.py after changing it.
+# Everything in generated/ comes from resources/branding/app_icon.svg and
+# logo.svg; rerun rime/devutils/render_branding.py after changing them.
 # asset target
 
 # Windows app, document and PDF icons
