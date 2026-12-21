@@ -34,11 +34,11 @@ inline constexpr float kNewTabIconOpacity = 0.4f;
 inline constexpr float kNewTabIconHoveredOpacity = 0.73f;
 
 // A tab's close button, which shows while the pointer is over the tab. Its
-// square reaches past the tab's contents, so it ends 3 DIPs closer to the
-// tab's edge than the favicon starts.
+// square reaches 2 DIPs past the tab's contents, which leaves 4 DIPs between
+// it and the tab's edge, as in Aside.
 inline constexpr int kTabCloseButtonSize = 24;
 inline constexpr int kTabCloseButtonCornerRadius = 5;
-inline constexpr int kTabCloseButtonEndOutset = 3;
+inline constexpr int kTabCloseButtonEndOutset = 2;
 inline constexpr float kTabCloseButtonHoverOpacity = 0.08f;
 
 }  // namespace rime

@@ -85,7 +85,7 @@
  }
 --- a/chrome/browser/ui/views/tabs/new_tab_button.cc
 +++ b/chrome/browser/ui/views/tabs/new_tab_button.cc
-@@ -7,12 +7,21 @@
+@@ -7,12 +7,22 @@
  #include <memory>
  
  #include "base/feature_list.h"
@@ -102,15 +102,29 @@
 +#include "ui/base/models/image_model.h"
 +#include "ui/color/color_provider.h"
 +#include "ui/gfx/color_palette.h"
++#include "ui/gfx/color_utils.h"
 +#include "ui/views/animation/ink_drop.h"
 +#include "ui/views/animation/ink_drop_highlight.h"
  #include "ui/views/controls/menu/menu_runner.h"
  #include "ui/views/view_class_properties.h"
  
-@@ -60,3 +69,57 @@
+@@ -60,3 +70,71 @@
    }
    TabStripControlButton::UpdateBackground();
  }
++
++namespace {
++
++// Rime: Aside draws the plus and its hover square in white, or black on light
++// frames, rather than in the frame's text color.
++SkColor GetAsideButtonColor(const ui::ColorProvider& color_provider,
++                            ui::ColorId foreground_color_id) {
++  return color_utils::IsDark(color_provider.GetColor(foreground_color_id))
++             ? SK_ColorBLACK
++             : SK_ColorWHITE;
++}
++
++}  // namespace
 +
 +gfx::Size NewTabButton::CalculatePreferredSize(
 +    const views::SizeBounds& available_size) const {
@@ -130,7 +144,8 @@
 +    return;
 +  }
 +
-+  const SkColor color = color_provider->GetColor(GetForegroundColor());
++  const SkColor color =
++      GetAsideButtonColor(*color_provider, GetForegroundColor());
 +  const auto image = [&](float opacity) {
 +    return ui::ImageModel::FromVectorIcon(
 +        rime::kTabRowAddIcon,
@@ -150,16 +165,16 @@
 +    return;
 +  }
 +
-+  // The hover square is a faint wash of the icon color.
++  // The hover square is a faint wash of white.
 +  views::InkDrop::Get(this)->SetCreateHighlightCallback(base::BindRepeating(
 +      [](NewTabButton* host) {
 +        const ui::ColorProvider* const color_provider =
 +            host->GetColorProvider();
 +        auto highlight = std::make_unique<views::InkDropHighlight>(
 +            gfx::SizeF(host->size()),
-+            color_provider
-+                ? color_provider->GetColor(host->GetForegroundColor())
-+                : gfx::kPlaceholderColor);
++            color_provider ? GetAsideButtonColor(*color_provider,
++                                                 host->GetForegroundColor())
++                           : gfx::kPlaceholderColor);
 +        highlight->set_visible_opacity(rime::kTabRowButtonHoverOpacity);
 +        return highlight;
 +      },
@@ -260,7 +275,15 @@
  #include "chrome/browser/ui/views/tabs/tab.h"
  #include "chrome/browser/ui/views/tabs/tab_slot_controller.h"
  #include "components/strings/grit/components_strings.h"
-@@ -33,23 +35,15 @@
+@@ -22,6 +24,7 @@
+ #include "ui/gfx/image/image_skia_operations.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/animation/ink_drop.h"
++#include "ui/views/border.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/controls/highlight_path_generator.h"
+ #include "ui/views/property_effects.h"
+@@ -33,23 +36,15 @@
  #endif
  
  namespace {
@@ -289,7 +312,7 @@
  }
  }  // namespace
  
-@@ -67,7 +61,8 @@
+@@ -67,10 +62,13 @@
    SetHasInkDropActionOnClick(true);
  
    views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::ON);
@@ -299,31 +322,39 @@
    views::InkDrop::Get(this)->SetVisibleOpacity(0.14f);
  
    SetImageCentered(true);
-@@ -222,22 +217,21 @@
++  // Rime: no padding, so the whole square is the highlight and hit target.
++  SetBorder(views::CreateEmptyBorder(gfx::Insets()));
+ 
+   // Disable animation so that the hover indicator shows up immediately to help
+   // avoid mis-clicks.
+@@ -222,22 +220,21 @@
    return true;
  }
  void TabCloseButton::UpdateIcon() {
 -  const auto& icon = features::IsRoundedIconsEnabled()
 -                         ? kCloseWeight500CustomIcon
 -                         : kCloseTabChromeRefreshOldIcon;
-+  // Rime: Aside's thin cross, drawn at the button's size.
++  // Rime: Aside's thin cross, drawn at the button's size in white, or black
++  // on light tabs.
 +  const auto& icon = rime::kTabCloseIcon;
++  const SkColor icon_color =
++      color_utils::GetColorWithMaxContrast(colors_.background_color);
  
    SetImageModel(views::Button::STATE_NORMAL,
                  ui::ImageModel::FromVectorIcon(
-                     icon, colors_.foreground_color,
+-                    icon, colors_.foreground_color,
 -                    GetLayoutConstant(LayoutConstant::kTabCloseButtonSize)));
-+                    rime::kTabCloseButtonSize));
++                    icon, icon_color, rime::kTabCloseButtonSize));
    SetImageModel(views::Button::STATE_HOVERED,
                  ui::ImageModel::FromVectorIcon(
-                     icon, colors_.foreground_color,
+-                    icon, colors_.foreground_color,
 -                    GetLayoutConstant(LayoutConstant::kTabCloseButtonSize)));
-+                    rime::kTabCloseButtonSize));
++                    icon, icon_color, rime::kTabCloseButtonSize));
    SetImageModel(views::Button::STATE_PRESSED,
                  ui::ImageModel::FromVectorIcon(
-                     icon, colors_.foreground_color,
+-                    icon, colors_.foreground_color,
 -                    GetLayoutConstant(LayoutConstant::kTabCloseButtonSize)));
-+                    rime::kTabCloseButtonSize));
++                    icon, icon_color, rime::kTabCloseButtonSize));
  }
  
  BEGIN_METADATA(TabCloseButton)
