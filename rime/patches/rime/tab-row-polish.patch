@@ -1,0 +1,203 @@
+--- a/chrome/browser/ui/layout_constants.cc
++++ b/chrome/browser/ui/layout_constants.cc
+@@ -140,12 +140,12 @@
+       return touch_ui ? 24 : (features::IsRoundedIconsEnabled() ? 14 : 16);
+     case LayoutConstant::kTabHeight:
+       // The visible part of the tab matches the location bar height.
+-      // Rime: plus room for a 40 DIP tab row, as in Aside's horizontal
+-      // layout, whose tabs are 32 DIP pills.
++      // Rime: plus room for a 42 DIP tab row, as in Aside's horizontal
++      // layout, whose tabs are 33 DIP pills.
+       return GetLayoutConstant(LayoutConstant::kLocationBarHeight) +
+              GetLayoutConstant(LayoutConstant::kTabStripPadding) +
+              GetLayoutConstant(LayoutConstant::kTabstripToolbarOverlap) +
+-             (touch_ui ? 0 : (spacious ? 2 : 6));
++             (touch_ui ? 0 : (spacious ? 2 : 9));
+     case LayoutConstant::kTabStripHeight:
+       return GetLayoutConstant(LayoutConstant::kTabHeight) +
+              GetLayoutConstant(LayoutConstant::kTabStripPadding);
+@@ -154,7 +154,8 @@
+     case LayoutConstant::kTabSeparatorHeight:
+       return touch_ui ? 24 : 20;
+     case LayoutConstant::kTabPreTitlePadding:
+-      return spacious ? 8 : 6;
++      // Rime: a pixel more, as in Aside's horizontal tabs.
++      return spacious ? 9 : 7;
+     case LayoutConstant::kTabVerticalPadding:
+       return 6;
+     case LayoutConstant::kTabHorizontalPadding:
+--- a/chrome/browser/ui/tabs/tab_style.cc
++++ b/chrome/browser/ui/tabs/tab_style.cc
+@@ -20,7 +20,9 @@
+ // Thickness in DIPs of the separator painted on the left and right edges of
+ // the tab.
+ constexpr int kSeparatorThickness = 1;
+-constexpr int kSeparatorHorizontalMargin = 5;
++// Rime: with the 4 DIP inset of the visible tab, this leaves 7 DIPs between
++// tabs, as in Aside.
++constexpr int kSeparatorHorizontalMargin = 7;
+ constexpr int kSeparatorHeight = 16;
+ 
+ 
+@@ -33,7 +35,8 @@
+ // Split tabs need more space to be readable.
+ constexpr int kSplitTabWidth = 250;
+ 
+-constexpr int kTabHorizontalPadding = 2;
++// Rime: the favicon sits 10 DIPs inside the visible tab, as in Aside.
++constexpr int kTabHorizontalPadding = 5;
+ 
+ // The horizontal distance from the tab bounds to the visible tab shape, see
+ // HorizontalTabStyleViews::GetPath().
+@@ -69,10 +72,8 @@
+ 
+ int TabStyle::GetPinnedWidth(const bool is_split) const {
+   // Rime: pinned tabs sit 32 DIP apart, as in Aside's pinned group.
+-  constexpr int kTabPinnedContentWidth = 17;
+-  const int standard_pinned_width = kTabPinnedContentWidth +
+-                                    GetContentsInsets().left() +
+-                                    GetContentsInsets().right();
++  constexpr int kTabPinnedPitch = 32;
++  const int standard_pinned_width = kTabPinnedPitch + GetTabOverlap();
+   if (is_split) {
+     // Split tabs will recoup half of the tab overlap to reduce extra
+     // whitespace.
+--- a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+@@ -31,10 +31,12 @@
+ #include "chrome/browser/ui/views/tabs/tab/glow_hover_controller.h"
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
+ #include "chrome/grit/theme_resources.h"
++#include "third_party/skia/include/core/SkClipOp.h"
+ #include "third_party/skia/include/core/SkPath.h"
+ #include "third_party/skia/include/core/SkPathBuilder.h"
+ #include "third_party/skia/include/core/SkRRect.h"
+ #include "ui/base/theme_provider.h"
++#include "ui/color/color_provider.h"
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/favicon_size.h"
+@@ -69,15 +71,28 @@
+          layout_controller->IsCompactLayout();
+ }
+ 
+-// Rime: how far the visible tab is inset from the top and bottom of the tab's
+-// usual shape, so that it is a 32 DIP pill in the 40 DIP tab row.
+-float GetRimePillTrim() {
+-  constexpr int kPillHeight = 32;
+-  const int shape_height = GetLayoutConstant(LayoutConstant::kTabHeight) -
+-                           GetLayoutConstant(LayoutConstant::kTabStripPadding) -
+-                           GetLayoutConstant(
+-                               LayoutConstant::kTabstripToolbarOverlap);
+-  return std::max(0, shape_height - kPillHeight) / 2;
++// Rime: the visible tab is a 33 DIP pill, 4 DIPs below the top of the tab
++// row, as in Aside's horizontal layout.
++constexpr int kRimePillTop = 4;
++constexpr int kRimePillHeight = 33;
++
++// Rime: the active tab's polish in Aside: a faint rim inside its edge that is
++// a little brighter along the top, and a soft lit line just below it. Light
++// on dark frames, dark on light ones.
++struct RimeTabPolishColors {
++  SkColor rim = SK_ColorTRANSPARENT;
++  SkColor top = SK_ColorTRANSPARENT;
++  SkColor lip = SK_ColorTRANSPARENT;
++};
++
++RimeTabPolishColors GetRimeTabPolishColors(
++    const ui::ColorProvider& color_provider) {
++  const SkColor base =
++      color_utils::IsDark(color_provider.GetColor(ui::kColorFrameActive))
++          ? SK_ColorWHITE
++          : SK_ColorBLACK;
++  return {SkColorSetA(base, 0x08), SkColorSetA(base, 0x04),
++          SkColorSetA(base, 0x1A)};
+ }
+ 
+ }  // namespace
+@@ -156,11 +171,10 @@
+     float top = aligned_bounds.y() +
+                 GetLayoutConstant(LayoutConstant::kTabStripPadding) * scale;
+ 
+-    // Rime: the visible tab is a pill centered in the taller tab row.
++    // Rime: the visible tab is Aside's pill near the top of the tab row.
+     if (path_type != TabStyle::PathType::kHitTest) {
+-      const float trim = GetRimePillTrim() * scale;
+-      top += trim;
+-      tab_height -= 2 * trim;
++      top = aligned_bounds.y() + kRimePillTop * scale;
++      tab_height = kRimePillHeight * scale;
+     }
+ 
+     float right = aligned_bounds.right() - extension_corner_radius;
+@@ -802,6 +816,31 @@
+                   ? TabStyle::PathType::kActiveTab
+                   : TabStyle::PathType::kHighlight,
+               canvas->image_scale(), {});
++
++  const ui::ColorProvider* const color_provider =
++      delegate_->GetView()->GetColorProvider();
++  const bool paint_rime_polish =
++      selection_state == TabStyle::TabSelectionState::kActive &&
++      color_provider &&
++      helium::ShouldUseNativeFrameMaterials(
++          delegate_->GetBrowserWindowInterface());
++  const RimeTabPolishColors polish_colors =
++      paint_rime_polish ? GetRimeTabPolishColors(*color_provider)
++                        : RimeTabPolishColors();
++  if (paint_rime_polish) {
++    // The lit line below the pill: the pill's shape one pixel lower, outside
++    // the pill.
++    gfx::ScopedCanvas lip_canvas(canvas);
++    const float lip_scale = canvas->UndoDeviceScaleFactor();
++    canvas->sk_canvas()->clipPath(fill_path, SkClipOp::kDifference,
++                                  /*do_anti_alias=*/true);
++    const SkPath lip_path = fill_path.makeOffset(0, lip_scale);
++    cc::PaintFlags lip_flags;
++    lip_flags.setAntiAlias(true);
++    lip_flags.setColor(polish_colors.lip);
++    canvas->DrawPath(lip_path, lip_flags);
++  }
++
+   gfx::ScopedCanvas scoped_canvas(canvas);
+   const float scale = canvas->UndoDeviceScaleFactor();
+ 
+@@ -819,6 +858,26 @@
+   PaintTabOutline(canvas, fill_path, scale, selection_state,
+                   delegate_->GetView()->GetColorProvider());
+ 
++  if (paint_rime_polish) {
++    // The rim: a stroke centered on the edge, whose outer half is clipped.
++    cc::PaintFlags rim_flags;
++    rim_flags.setAntiAlias(true);
++    rim_flags.setStyle(cc::PaintFlags::kStroke_Style);
++    rim_flags.setStrokeWidth(2 * scale);
++    rim_flags.setColor(polish_colors.rim);
++    canvas->DrawPath(fill_path, rim_flags);
++
++    // A little more along the top edge.
++    const SkRect bounds = fill_path.getBounds();
++    cc::PaintFlags top_flags;
++    top_flags.setAntiAlias(true);
++    top_flags.setColor(polish_colors.top);
++    canvas->sk_canvas()->drawRect(
++        SkRect::MakeLTRB(bounds.left(), bounds.top(), bounds.right(),
++                         bounds.top() + scale),
++        top_flags);
++  }
++
+   BrowserWindowInterface* const browser_window =
+       fill_id.has_value() ? delegate_->GetBrowserWindowInterface() : nullptr;
+   const BrowserView* const browser_view =
+@@ -1001,9 +1060,8 @@
+               GetLayoutConstant(LayoutConstant::kTabStripPadding) * scale;
+   // Rime: the same pill as unpinned tabs.
+   if (path_type != TabStyle::PathType::kHitTest) {
+-    const float trim = GetRimePillTrim() * scale;
+-    top += trim;
+-    tab_height -= 2 * trim;
++    top = aligned_bounds.y() + kRimePillTop * scale;
++    tab_height = kRimePillHeight * scale;
+   }
+   float right = aligned_bounds.right() - extension_corner_radius;
+   float bottom = top + tab_height;
