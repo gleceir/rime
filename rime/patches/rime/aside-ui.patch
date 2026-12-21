@@ -56,6 +56,17 @@
        pref-key="helium.browser.centered_location_bar"
        label="$i18n{centeredLocationBar}">
    </settings-toggle-button>
+@@ -70,10 +69,6 @@
+     </settings-dropdown-menu>
+   </div>
+   <settings-toggle-button class="hr"
+-      pref-key="helium.browser.show_progress_bar"
+-      label="$i18n{showProgressBar}">
+-  </settings-toggle-button>
+-  <settings-toggle-button class="hr"
+       pref-key="helium.browser.zen_mode"
+       label="$i18n{browserZenMode}"
+       sub-label="$i18n{browserZenModeDescription}">
 --- a/chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_layout_page.ts
 @@ -76,6 +76,7 @@
@@ -17682,6 +17693,39 @@
 +  // Rime: a wider sidebar, like Aside's.
 +  return 280;
  }
+--- a/chrome/browser/ui/tab_ui_helper.cc
++++ b/chrome/browser/ui/tab_ui_helper.cc
+@@ -304,11 +304,8 @@
+ }
+ 
+ bool TabUIHelper::ShouldHideThrobber() const {
+-  // The location bar shows loading progress instead when it's enabled.
+-  if (pref_change_registrar_.prefs()->GetBoolean(
+-          prefs::kHeliumShowProgressBar)) {
+-    return true;
+-  }
++  // Rime: the address bar has no loading progress, so tabs keep their
++  // throbbers.
+ 
+   // We want to hide a background tab's throbber during page load if it is
+   // created by session restore. A restored tab's favicon is already fetched
+--- a/chrome/browser/ui/tabs/tab_data.cc
++++ b/chrome/browser/ui/tabs/tab_data.cc
+@@ -57,11 +57,9 @@
+   tab_data.alert_state = tab_alert_controller->GetAlertToShow();
+   tab_data.pinned = tab_interface->IsPinned();
+   tab_data.blocked = tab_interface->IsBlocked();
+-  // Fade only tabs with no page loaded: hibernated or discarded tabs, and
+-  // restored tabs that haven't been opened yet.
+-  tab_data.should_dim_favicon =
+-      tab_interface->GetContents()->WasDiscarded() ||
+-      IsRestoredTabPendingLoad(tab_interface->GetContents());
++  // Rime: favicons always show in full color, even for tabs with no page
++  // loaded yet.
++  tab_data.should_dim_favicon = false;
+ 
+   ThumbnailTabHelper* const thumbnail_tab_helper =
+       ThumbnailTabHelper::From(tab_interface);
 --- a/chrome/browser/ui/tabs/tab_style.cc
 +++ b/chrome/browser/ui/tabs/tab_style.cc
 @@ -68,7 +68,8 @@
@@ -17930,6 +17974,17 @@
      "//chrome/browser/profiles:profile",
      "//chrome/browser/themes",
      "//chrome/browser/ui/views/helium:native_frame_materials",
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+@@ -424,6 +424,8 @@
+ }
+ 
+ void BrowserDesktopWindowTreeHostWin::HandleDestroying() {
++  // Rime: the window material goes with the window.
++  rime::ReleaseSystemBackdrop(GetHWND());
+   browser_window_property_manager_.reset();
+   DesktopWindowTreeHostWin::HandleDestroying();
+ }
 --- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc
 +++ b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
 @@ -29,6 +29,8 @@
@@ -17950,7 +18005,7 @@
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
  #include "ui/base/resource/resource_bundle_win.h"
-@@ -478,10 +482,7 @@
+@@ -478,10 +482,9 @@
      // Rime: the system material shows through the whole window. Tint it with
      // the theme's frame color so themes and accent colors still come through,
      // the way Zen tints its translucent sidebar.
@@ -17958,11 +18013,13 @@
 -    canvas->DrawColor(SkColorSetA(
 -        titlebar_color,
 -        rime::GetBackdropTintAlpha(color_utils::IsDark(titlebar_color))));
-+    canvas->DrawColor(rime::GetBackdropTint(GetTitlebarColor()));
++    const HWND hwnd = views::HWNDForWidget(browser_widget());
++    rime::UpdateSystemBackdropTheme(hwnd, GetTitlebarColor());
++    canvas->DrawColor(rime::GetBackdropTint(hwnd, GetTitlebarColor()));
      return;
    }
    PaintTitlebar(canvas);
-@@ -767,6 +768,23 @@
+@@ -767,6 +770,23 @@
            ? (TitlebarHeight(false) - WindowTopY())
            : GetFrameHeight();
  
@@ -37174,6 +37231,19 @@
      "//chrome/browser/ui:browser_command_controller",
      "//chrome/browser/ui:browser_commands",
      "//chrome/browser/ui:browser_window_header",
+--- a/chrome/browser/ui/views/location_bar/location_bar_progress_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_progress_view.cc
+@@ -222,8 +222,8 @@
+ }
+ 
+ bool LocationBarProgressView::IsProgressBarEnabled() const {
+-  return pref_change_registrar_.prefs()->GetBoolean(
+-      prefs::kHeliumShowProgressBar);
++  // Rime: the address bar never shows loading progress.
++  return false;
+ }
+ 
+ void LocationBarProgressView::SyncFromWebContents() {
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
 @@ -63,8 +63,11 @@
@@ -43144,6 +43214,18 @@
      const int tab_width = tab_sizer.CalculateTabWidth(tab);
      bounds.emplace_back(next_x, 0, tab_width,
                          TabStyle::Get()->GetStandardHeight());
+--- a/chrome/browser/ui/views/tabs/vertical/top_container_button.cc
++++ b/chrome/browser/ui/views/tabs/vertical/top_container_button.cc
+@@ -45,6 +45,9 @@
+ TopContainerButton::TopContainerButton() {
+   SetBorder(views::CreateEmptyBorder(
+       gfx::Insets::VH(kButtonPadding, kButtonPadding)));
++  // Rime: keep the icon in the middle of the button; it is narrower than the
++  // space inside the padding.
++  SetHorizontalAlignment(gfx::ALIGN_CENTER);
+   views::FocusRing::Get(this)->SetColorId(kColorNewTabButtonFocusRing);
+   ConfigureInkDrop(this);
+   SetPaintToLayer();
 --- a/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
 +++ b/chrome/browser/ui/views/tabs/vertical/vertical_new_tab_button.cc
 @@ -24,7 +24,8 @@
