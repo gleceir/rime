@@ -3,9 +3,10 @@
 # "Segoe Fluent Icons" font, the icon font Aside's native chrome uses.
 #
 # Each icon is one glyph, converted to gfx::VectorIcon path commands: the
-# glyph's em box is scaled to `size` DIPs and centered in a canvas the size the
-# icon is drawn at (20 DIPs in the toolbar and sidebar, 18 in the location bar),
-# so it stays sharp.
+# glyph's em box is scaled to `size` DIPs, and its ink is centered in a canvas
+# the size the icon is drawn at (20 DIPs in the toolbar and sidebar, 18 in the
+# location bar), so it sits in the middle of its button. Glyphs drawn with
+# straight lines move by whole DIPs only, so their lines stay sharp.
 #
 # Usage: python fluent_icons.py [path/to/SegoeIcons.ttf] > aside_icons.cc
 # Needs fontTools (pip install fonttools).
@@ -13,25 +14,27 @@
 import sys
 
 from fontTools.pens.basePen import BasePen
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 
-# (icon name, codepoint, glyph size, canvas size, Segoe Fluent Icons name).
-# Sizes in DIPs, matched to Aside at 100% display scale. Glyphs made of
-# straight lines stay at 16, where their lines fall on whole pixels.
+# (icon name, codepoint, glyph size, canvas size, straight lines,
+#  Segoe Fluent Icons name). Sizes in DIPs, matched to Aside at 100% display
+# scale. Glyphs made of straight lines stay at 16, where their lines fall on
+# whole pixels.
 ICONS = [
-    ("kBackIcon", 0xE76B, 16, 20, "ChevronLeft"),
-    ("kForwardIcon", 0xE76C, 16, 20, "ChevronRight"),
-    ("kReloadIcon", 0xE72C, 16, 20, "Refresh"),
-    ("kStopIcon", 0xE711, 16, 20, "Cancel"),
-    ("kSearchIcon", 0xE721, 14, 20, "Search"),
-    ("kSidebarLeftIcon", 0xE90C, 16, 20, "DockLeft"),
-    ("kSidebarRightIcon", 0xE90D, 16, 20, "DockRight"),
-    ("kMenuIcon", 0xE700, 16, 20, "GlobalNavigationButton"),
-    ("kAddIcon", 0xE710, 14, 20, "Add"),
-    ("kExtensionsIcon", 0xEA86, 16, 20, "Puzzle"),
-    ("kStarIcon", 0xE734, 16, 18, "FavoriteStar"),
-    ("kStarFilledIcon", 0xE735, 16, 18, "FavoriteStarFill"),
-    ("kLinkIcon", 0xE71B, 16, 18, "Link"),
+    ("kBackIcon", 0xE76B, 16, 20, False, "ChevronLeft"),
+    ("kForwardIcon", 0xE76C, 16, 20, False, "ChevronRight"),
+    ("kReloadIcon", 0xE72C, 16, 20, False, "Refresh"),
+    ("kStopIcon", 0xE711, 16, 20, False, "Cancel"),
+    ("kSearchIcon", 0xE721, 14, 20, False, "Search"),
+    ("kSidebarLeftIcon", 0xE90C, 16, 20, True, "DockLeft"),
+    ("kSidebarRightIcon", 0xE90D, 16, 20, True, "DockRight"),
+    ("kMenuIcon", 0xE700, 16, 20, True, "GlobalNavigationButton"),
+    ("kAddIcon", 0xE710, 14, 20, True, "Add"),
+    ("kExtensionsIcon", 0xEA86, 16, 20, True, "Puzzle"),
+    ("kStarIcon", 0xE734, 16, 18, False, "FavoriteStar"),
+    ("kStarFilledIcon", 0xE735, 16, 18, False, "FavoriteStarFill"),
+    ("kLinkIcon", 0xE71B, 16, 18, False, "Link"),
 ]
 
 
@@ -47,14 +50,14 @@ class IconPen(BasePen):
   def __init__(self, glyph_set, scale, offset, units_per_em):
     super().__init__(glyph_set)
     self.scale = scale
-    self.offset = offset
+    self.offset = offset  # (x, y)
     self.upem = units_per_em
     self.commands = []
 
   def _pt(self, p):
     x, y = p
-    return (fmt(x * self.scale + self.offset),
-            fmt((self.upem - y) * self.scale + self.offset))
+    return (fmt(x * self.scale + self.offset[0]),
+            fmt((self.upem - y) * self.scale + self.offset[1]))
 
   def _moveTo(self, p):
     self.commands.append("MOVE_TO, %s, %s" % self._pt(p))
@@ -102,10 +105,19 @@ def main():
   upem = font["head"].unitsPerEm
 
   out = [HEADER.rstrip("\n")]
-  for name, codepoint, size, canvas, label in ICONS:
+  for name, codepoint, size, canvas, straight, label in ICONS:
     glyph = glyph_set[cmap[codepoint]]
     scale = size / upem
-    pen = IconPen(glyph_set, scale, (canvas - size) / 2, upem)
+    bounds = BoundsPen(glyph_set)
+    glyph.draw(bounds)
+    x_min, y_min, x_max, y_max = bounds.bounds
+    # Moves the ink's center, in canvas DIPs, to the canvas center.
+    shift_x = canvas / 2 - (x_min + x_max) / 2 * scale
+    shift_y = canvas / 2 - (2 * upem - y_min - y_max) / 2 * scale
+    if straight:
+      shift_x = round(shift_x - (canvas - size) / 2) + (canvas - size) / 2
+      shift_y = round(shift_y - (canvas - size) / 2) + (canvas - size) / 2
+    pen = IconPen(glyph_set, scale, (shift_x, shift_y), upem)
     glyph.draw(pen)
     base = name[1:-4]
     out.append("\n// %s (U+%04X) at %d DIPs." % (label, codepoint, size))

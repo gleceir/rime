@@ -10,19 +10,25 @@
 
 namespace rime {
 
-// Whether DWM can draw a system material behind the client area. That needs
-// DWMWA_SYSTEMBACKDROP_TYPE, which arrived in Windows 11 22H2.
+// Whether Windows can draw a material behind the client area. DWM system
+// backdrops arrived in Windows 11 22H2.
 bool SupportsSystemBackdrop();
 
-// Puts the material chosen with --window-backdrop (acrylic by default) behind
-// |hwnd| when |enabled|, or else Chromium's own Mica placeholder, which only
+// Puts the material chosen with --window-backdrop behind |hwnd| when
+// |enabled|. The default is Aside's WinUI acrylic, with DWM's acrylic as the
+// fallback; otherwise Chromium's Mica placeholder is restored, which only
 // shows until the GPU process draws the window.
 void SetSystemBackdrop(HWND hwnd, bool enabled);
 
-// The color painted over the material, from the theme's frame color. Acrylic
-// already blurs and tints, so it takes a lighter tint than Mica, which is
-// nearly opaque.
-SkColor GetBackdropTint(SkColor frame_color);
+// Removes the material before |hwnd| goes away.
+void ReleaseSystemBackdrop(HWND hwnd);
+
+// Follows the browser theme: |frame_color| is the frame color the material
+// stands in for. Cheap when nothing changed.
+void UpdateSystemBackdropTheme(HWND hwnd, SkColor frame_color);
+
+// The color Chromium paints over the material.
+SkColor GetBackdropTint(HWND hwnd, SkColor frame_color);
 
 }  // namespace rime
 

@@ -10,6 +10,8 @@ if (is_win) {
     sources = [
       "window_backdrop_win.cc",
       "window_backdrop_win.h",
+      "winui_backdrop_win.cc",
+      "winui_backdrop_win.h",
     ]
     public_deps = [
       ":window_backdrop_switches",
@@ -19,7 +21,10 @@ if (is_win) {
       "//base",
       "//ui/gfx",
     ]
-    libs = [ "dwmapi.lib" ]
+    libs = [
+      "dwmapi.lib",
+      "runtimeobject.lib",
+    ]
   }
 }
 
