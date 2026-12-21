@@ -129,7 +129,7 @@
  }
  
  }  // namespace
-@@ -156,11 +171,10 @@
+@@ -156,14 +171,22 @@
      float top = aligned_bounds.y() +
                  GetLayoutConstant(LayoutConstant::kTabStripPadding) * scale;
  
@@ -144,7 +144,19 @@
      }
  
      float right = aligned_bounds.right() - extension_corner_radius;
-@@ -802,6 +816,31 @@
++    // Rime: a pinned tab is a 32 DIP pill around its favicon, inside the
++    // pinned tray.
++    if (path_type != TabStyle::PathType::kHitTest && delegate_->IsPinned() &&
++        !delegate_->IsSplit()) {
++      constexpr float kRimePinnedPillWidth = 32;
++      const float center = (aligned_bounds.x() + aligned_bounds.right()) / 2;
++      left = center - kRimePinnedPillWidth / 2 * scale;
++      right = center + kRimePinnedPillWidth / 2 * scale;
++    }
+     const int bottom = top + tab_height;
+ 
+     BrowserFrameView* const browser_frame_view =
+@@ -802,6 +825,31 @@
                    ? TabStyle::PathType::kActiveTab
                    : TabStyle::PathType::kHighlight,
                canvas->image_scale(), {});
@@ -176,7 +188,7 @@
    gfx::ScopedCanvas scoped_canvas(canvas);
    const float scale = canvas->UndoDeviceScaleFactor();
  
-@@ -819,6 +858,26 @@
+@@ -819,6 +867,26 @@
    PaintTabOutline(canvas, fill_path, scale, selection_state,
                    delegate_->GetView()->GetColorProvider());
  
@@ -203,7 +215,7 @@
    BrowserWindowInterface* const browser_window =
        fill_id.has_value() ? delegate_->GetBrowserWindowInterface() : nullptr;
    const BrowserView* const browser_view =
-@@ -1001,9 +1060,8 @@
+@@ -1001,9 +1069,8 @@
                GetLayoutConstant(LayoutConstant::kTabStripPadding) * scale;
    // Rime: the same pill as unpinned tabs.
    if (path_type != TabStyle::PathType::kHitTest) {
@@ -215,6 +227,159 @@
    }
    float right = aligned_bounds.right() - extension_corner_radius;
    float bottom = top + tab_height;
+--- a/chrome/browser/ui/views/tabs/tab_container.cc
++++ b/chrome/browser/ui/views/tabs/tab_container.cc
+@@ -36,8 +36,15 @@
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/mojom/menu_source_type.mojom.h"
+ #include "ui/compositor/paint_recorder.h"
++#include "third_party/skia/include/core/SkClipOp.h"
++#include "third_party/skia/include/core/SkPath.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/rect_f.h"
++#include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/gfx/scoped_canvas.h"
+ #include "ui/display/screen.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/gfx/image/image_skia_operations.h"
+@@ -908,36 +915,76 @@
+   // through creating a tab group and are not in a self-consistent state.
+ 
+   // Rime: on the window material, the pinned tabs share one faint rounded
+-  // tray, as in Aside, so they read as a group of buttons.
++  // tray, as in Aside, so they read as a group of buttons. It is as tall as
++  // the tabs' pills and reaches 9 DIPs past the outer favicons, with a faint
++  // rim and a soft lit line below it.
+   if (helium::ShouldUseNativeFrameMaterials(this) && GetColorProvider()) {
+-    gfx::Rect tray;
++    // Matches the pill in horizontal_tab_style_views.cc.
++    constexpr int kPillTop = 4;
++    constexpr int kPillHeight = 33;
++    // Half a 32 DIP pinned slot, plus the rim.
++    constexpr int kTrayHalfSlot = 17;
++    int tray_left = 0;
++    int tray_right = 0;
++    int tray_top = 0;
++    bool has_tray = false;
+     for (int i = 0; i < GetTabCount(); ++i) {
+       const Tab* const tab = GetTabAtModelIndex(i);
+       if (!tab->data().pinned) {
+         break;
+       }
+-      if (!tab->dragging() && tab->GetVisible()) {
+-        tray.Union(tab->bounds());
++      if (tab->dragging() || !tab->GetVisible()) {
++        continue;
+       }
+-    }
+-    if (!tray.IsEmpty()) {
+-      // Match the visible shape of the tabs: inset by their extension and
+-      // trimmed to the 32 DIP pill in the middle of the row.
+-      constexpr int kExtension = 4;
+-      constexpr int kPillHeight = 32;
+-      tray.Inset(gfx::Insets::VH(
+-          std::max(0, (tray.height() - kPillHeight) / 2), kExtension));
++      const int center = tab->bounds().CenterPoint().x();
++      tray_left = has_tray ? std::min(tray_left, center - kTrayHalfSlot)
++                           : center - kTrayHalfSlot;
++      tray_right = has_tray ? std::max(tray_right, center + kTrayHalfSlot)
++                            : center + kTrayHalfSlot;
++      tray_top = tab->bounds().y() + kPillTop;
++      has_tray = true;
++    }
++    if (has_tray) {
++      const ui::ColorProvider& color_provider = *GetColorProvider();
++      const SkColor polish_base =
++          color_utils::IsDark(color_provider.GetColor(ui::kColorFrameActive))
++              ? SK_ColorWHITE
++              : SK_ColorBLACK;
++      const gfx::RectF tray(tray_left, tray_top, tray_right - tray_left,
++                            kPillHeight);
++      const float radius = TabStyle::Get()->GetTopCornerRadius();
+       ui::PaintRecorder recorder(paint_info.context(),
+                                  paint_info.paint_recording_size(),
+                                  paint_info.paint_recording_scale_x(),
+                                  paint_info.paint_recording_scale_y(), nullptr);
++      gfx::Canvas* const canvas = recorder.canvas();
+       cc::PaintFlags flags;
+       flags.setAntiAlias(true);
+-      flags.setColor(rime::GetFrameChipColor(*GetColorProvider(),
+-                                             rime::FrameChip::kPinnedTab));
+-      recorder.canvas()->DrawRoundRect(gfx::RectF(tray),
+-                                       TabStyle::Get()->GetTopCornerRadius(),
+-                                       flags);
++
++      // The lit line just below the tray.
++      {
++        gfx::ScopedCanvas scoped_canvas(canvas);
++        const SkPath tray_path =
++            SkPath::RRect(gfx::RectFToSkRect(tray), radius, radius);
++        canvas->sk_canvas()->clipPath(tray_path, SkClipOp::kDifference,
++                                      /*do_anti_alias=*/true);
++        flags.setColor(SkColorSetA(polish_base, 0x05));
++        gfx::RectF lip = tray;
++        lip.Offset(0, 1);
++        canvas->DrawRoundRect(lip, radius, flags);
++      }
++
++      flags.setColor(
++          rime::GetFrameChipColor(color_provider, rime::FrameChip::kPinnedTab));
++      canvas->DrawRoundRect(tray, radius, flags);
++
++      // The rim, one DIP wide inside the tray's edge.
++      gfx::RectF rim = tray;
++      rim.Inset(0.5f);
++      flags.setStyle(cc::PaintFlags::kStroke_Style);
++      flags.setStrokeWidth(1);
++      flags.setColor(SkColorSetA(polish_base, 0x0C));
++      canvas->DrawRoundRect(rim, radius - 0.5f, flags);
+     }
+   }
+ 
+--- a/chrome/browser/ui/views/tabs/tab_strip_layout.cc
++++ b/chrome/browser/ui/views/tabs/tab_strip_layout.cc
+@@ -20,6 +20,16 @@
+ // the pinned group's tray stands apart from the tabs after it.
+ constexpr int kPinnedGroupTrailingGap = 4;
+ 
++// Rime: space before the first pinned tab, so the pinned group's tray, which
++// reaches a DIP past its tabs, starts where an unpinned tab's pill would.
++constexpr int kPinnedGroupLeadingGap = 5;
++
++// Rime: whether `tab` starts a pinned group at the front of the strip.
++bool StartsPinnedGroup(const std::vector<TabWidthConstraints>& tabs,
++                       size_t index) {
++  return index == 0 && tabs[0].get_state().pinned() == TabPinned::kPinned;
++}
++
+ // Rime: whether `tab` is the first unpinned tab after a pinned one.
+ bool FollowsPinnedGroup(const std::vector<TabWidthConstraints>& tabs,
+                         size_t index) {
+@@ -54,6 +64,11 @@
+       crossover_width += kPinnedGroupTrailingGap;
+       preferred_width += kPinnedGroupTrailingGap;
+     }
++    if (StartsPinnedGroup(tabs, i)) {
++      minimum_width += kPinnedGroupLeadingGap;
++      crossover_width += kPinnedGroupLeadingGap;
++      preferred_width += kPinnedGroupLeadingGap;
++    }
+   }
+ 
+   // Add back the width of the trailing foot of the last tab.
+@@ -171,6 +186,9 @@
+     if (FollowsPinnedGroup(tabs, i)) {
+       next_x += kPinnedGroupTrailingGap;
+     }
++    if (StartsPinnedGroup(tabs, i)) {
++      next_x += kPinnedGroupLeadingGap;
++    }
+     const int tab_width = tab_sizer.CalculateTabWidth(tab);
+     bounds.emplace_back(next_x, 0, tab_width,
+                         TabStyle::Get()->GetStandardHeight());
 --- a/chrome/browser/ui/views/tabs/tab.cc
 +++ b/chrome/browser/ui/views/tabs/tab.cc
 @@ -630,8 +630,10 @@
