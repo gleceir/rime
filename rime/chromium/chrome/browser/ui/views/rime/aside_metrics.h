@@ -24,6 +24,23 @@ inline constexpr int kPagePanelBorderThickness = 1;
 // bar shares at its top.
 inline constexpr int kOmniboxPanelCornerRadius = 8;
 
+// The horizontal tab row's buttons. At rest the New Tab button is a dim plus
+// with no background; on hover a faint square shows behind it and the plus
+// brightens.
+inline constexpr int kTabRowButtonSize = 32;
+inline constexpr int kTabRowButtonCornerRadius = 10;
+inline constexpr float kTabRowButtonHoverOpacity = 0.08f;
+inline constexpr float kNewTabIconOpacity = 0.4f;
+inline constexpr float kNewTabIconHoveredOpacity = 0.73f;
+
+// A tab's close button, which shows while the pointer is over the tab. Its
+// square reaches past the tab's contents, so it ends 3 DIPs closer to the
+// tab's edge than the favicon starts.
+inline constexpr int kTabCloseButtonSize = 24;
+inline constexpr int kTabCloseButtonCornerRadius = 5;
+inline constexpr int kTabCloseButtonEndOutset = 3;
+inline constexpr float kTabCloseButtonHoverOpacity = 0.08f;
+
 }  // namespace rime
 
 #endif  // CHROME_BROWSER_UI_VIEWS_RIME_ASIDE_METRICS_H_

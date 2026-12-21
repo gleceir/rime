@@ -1,0 +1,329 @@
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -507,8 +507,9 @@
+     "//chrome/browser/ui/tabs:features",
+     "//chrome/browser/ui/tabs:tab_strip",
+     "//chrome/browser/ui/views:tab_search_bubble_host",
+-    "//chrome/browser/ui/views/rime:aside_icons",
++    "//chrome/browser/ui/views/rime:aside_metrics",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
++    "//chrome/browser/ui/views/rime:tab_row_icons",
+     "//chrome/browser/ui/views/tabs:base",
+     "//chrome/browser/ui/views/tabs:new_tab_button",
+     "//chrome/browser/ui/views/tabs:tab_strip_button",
+--- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+@@ -28,7 +28,8 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+-#include "chrome/browser/ui/views/rime/aside_icons.h"
++#include "chrome/browser/ui/views/rime/aside_metrics.h"
++#include "chrome/browser/ui/views/rime/tab_row_icons.h"
+ #include "chrome/browser/ui/views/rime/sidebar_header_view.h"
+ #include "chrome/browser/ui/views/tab_search_bubble_host.h"
+ #include "chrome/browser/ui/views/tabs/browser_tab_strip_controller.h"
+@@ -274,9 +275,8 @@
+         std::make_unique<NewTabButton>(
+             base::BindRepeating(&TabStrip::NewTabButtonPressed,
+                                 base::Unretained(tab_strip_)),
+-            // Rime: the sharp thin-line plus, drawn at its own size.
+-            rime::kAddIcon, Edge::kNone, Edge::kNone, browser);
+-    tab_strip_control_button->SetIconSize(20);
++            // Rime: Aside's plus, drawn at its own size.
++            rime::kTabRowAddIcon, Edge::kNone, Edge::kNone, browser);
+ 
+     new_tab_button_ = AddChildView(std::move(tab_strip_control_button));
+ 
+@@ -702,7 +702,20 @@
+     UpdateBorderInsetsIfNeeded(combo_button_, border_insets);
+   }
+   if (new_tab_button_) {
+-    UpdateBorderInsetsIfNeeded(new_tab_button_, border_insets);
++    // Rime: the New Tab button is Aside's taller square, so center it on its
++    // own height.
++    const int new_tab_extra_vertical_space =
++        GetLayoutConstant(LayoutConstant::kTabStripHeight) -
++        GetLayoutConstant(LayoutConstant::kTabstripToolbarOverlap) -
++        rime::kTabRowButtonSize;
++    const int new_tab_top_inset = new_tab_extra_vertical_space / 2;
++    UpdateBorderInsetsIfNeeded(
++        new_tab_button_,
++        gfx::Insets::TLBR(
++            new_tab_top_inset, 0,
++            new_tab_extra_vertical_space - new_tab_top_inset +
++                GetLayoutConstant(LayoutConstant::kTabstripToolbarOverlap),
++            0));
+   }
+ }
+ 
+--- a/chrome/browser/ui/views/tabs/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/BUILD.gn
+@@ -292,6 +292,7 @@
+   sources = [ "tab.cc" ]
+ 
+   deps = [
++    "//chrome/browser/ui/views/rime:aside_metrics",
+     ":base",
+     ":container_tab_accent",
+     ":tab",
+@@ -550,11 +551,15 @@
+     ":tab_strip_button",
+     "//base",
+     "//chrome/browser/ui/views/helium:native_frame_materials",
++    "//chrome/browser/ui/views/rime:aside_metrics",
++    "//chrome/browser/ui/views/rime:tab_row_icons",
+     "//chrome/browser/ui:browser_element_identifiers",
+     "//chrome/browser/ui:ui_features",
+     "//chrome/browser/ui/browser_window",
+     "//chrome/browser/ui/views/tabs/shared",
+     "//ui/base:features",
++    "//ui/color",
++    "//ui/gfx",
+     "//ui/views",
+   ]
+ }
+--- a/chrome/browser/ui/views/tabs/new_tab_button.cc
++++ b/chrome/browser/ui/views/tabs/new_tab_button.cc
+@@ -7,12 +7,21 @@
+ #include <memory>
+ 
+ #include "base/feature_list.h"
++#include "base/functional/bind.h"
++#include "base/numerics/safe_conversions.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/views/rime/aside_metrics.h"
++#include "chrome/browser/ui/views/rime/tab_row_icons.h"
+ #include "chrome/browser/ui/views/tabs/shared/new_tab_button_menu_model.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
++#include "ui/base/models/image_model.h"
++#include "ui/color/color_provider.h"
++#include "ui/gfx/color_palette.h"
++#include "ui/views/animation/ink_drop.h"
++#include "ui/views/animation/ink_drop_highlight.h"
+ #include "ui/views/controls/menu/menu_runner.h"
+ #include "ui/views/view_class_properties.h"
+ 
+@@ -60,3 +69,57 @@
+   }
+   TabStripControlButton::UpdateBackground();
+ }
++
++gfx::Size NewTabButton::CalculatePreferredSize(
++    const views::SizeBounds& available_size) const {
++  gfx::Size size(rime::kTabRowButtonSize, rime::kTabRowButtonSize);
++  size.Enlarge(GetInsets().width(), GetInsets().height());
++  return size;
++}
++
++int NewTabButton::GetCornerRadius() const {
++  return rime::kTabRowButtonCornerRadius;
++}
++
++void NewTabButton::UpdateIcon() {
++  const ui::ColorProvider* const color_provider = GetColorProvider();
++  if (!color_provider) {
++    TabStripControlButton::UpdateIcon();
++    return;
++  }
++
++  const SkColor color = color_provider->GetColor(GetForegroundColor());
++  const auto image = [&](float opacity) {
++    return ui::ImageModel::FromVectorIcon(
++        rime::kTabRowAddIcon,
++        SkColorSetA(color, base::ClampRound<SkAlpha>(opacity * 255)));
++  };
++  SetImageModel(views::Button::STATE_NORMAL,
++                image(rime::kNewTabIconOpacity));
++  SetImageModel(views::Button::STATE_HOVERED,
++                image(rime::kNewTabIconHoveredOpacity));
++  SetImageModel(views::Button::STATE_PRESSED,
++                image(rime::kNewTabIconHoveredOpacity));
++}
++
++void NewTabButton::UpdateColors() {
++  TabStripControlButton::UpdateColors();
++  if (!GetColorProvider()) {
++    return;
++  }
++
++  // The hover square is a faint wash of the icon color.
++  views::InkDrop::Get(this)->SetCreateHighlightCallback(base::BindRepeating(
++      [](NewTabButton* host) {
++        const ui::ColorProvider* const color_provider =
++            host->GetColorProvider();
++        auto highlight = std::make_unique<views::InkDropHighlight>(
++            gfx::SizeF(host->size()),
++            color_provider
++                ? color_provider->GetColor(host->GetForegroundColor())
++                : gfx::kPlaceholderColor);
++        highlight->set_visible_opacity(rime::kTabRowButtonHoverOpacity);
++        return highlight;
++      },
++      base::Unretained(this)));
++}
+--- a/chrome/browser/ui/views/tabs/new_tab_button.h
++++ b/chrome/browser/ui/views/tabs/new_tab_button.h
+@@ -41,6 +41,15 @@
+       const gfx::Point& point,
+       ui::mojom::MenuSourceType source_type) override;
+ 
++  // TabStripControlButton:
++  // Rime: Aside's New Tab button, a dim plus that brightens over a faint
++  // square on hover.
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override;
++  int GetCornerRadius() const override;
++  void UpdateIcon() override;
++  void UpdateColors() override;
++
+  protected:
+   // TabStripControlButton:
+   void UpdateBackground() override;
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -47,6 +47,7 @@
+ #include "chrome/browser/ui/views/tabs/container_tab_accent.h"
+ #include "chrome/browser/ui/views/tabs/dragging/tab_drag_controller.h"
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
++#include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/tabs/tab/alert_indicator_button.h"
+ #include "chrome/browser/ui/views/tabs/tab/glow_hover_controller.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_accessibility.h"
+@@ -548,10 +549,9 @@
+ 
+   int close_x = contents_rect.right();
+   if (showing_close_button_) {
+-    // The visible size is the button's hover shape size. The actual size
+-    // includes the border insets for the button.
+-    const int close_button_visible_size =
+-        GetLayoutConstant(LayoutConstant::kTabCloseButtonSize);
++    // Rime: the button is all hover shape, and it reaches past the end of the
++    // contents, as Aside's does.
++    const int close_button_visible_size = rime::kTabCloseButtonSize;
+     const gfx::Size close_button_actual_size =
+         close_button_->GetPreferredSize();
+ 
+@@ -567,16 +567,12 @@
+     const int visible_left =
+         (center_icon_ && features::IsTabStripDeclutterEnabled())
+             ? Center(width(), close_button_visible_size)
+-            : std::max(close_x - close_button_visible_size,
++            : std::max(close_x + rime::kTabCloseButtonEndOutset -
++                           close_button_visible_size,
+                        Center(width(), close_button_visible_size));
+ 
+-    // Offset the new bounds rect by the extra padding in the close button.
+-    const int non_visible_left_padding =
+-        (close_button_actual_size.width() - close_button_visible_size) / 2;
+-
+     close_button_->SetBoundsRect(
+-        {gfx::Point(visible_left - non_visible_left_padding, top),
+-         close_button_actual_size});
++        {gfx::Point(visible_left, top), close_button_actual_size});
+     close_x = visible_left - after_title_padding;
+   }
+   close_button_->SetVisible(showing_close_button_);
+@@ -1388,8 +1384,9 @@
+       alert_indicator_button_->GetPreferredSize().width();
+   // In case of touch optimized UI, the close button has an extra padding on the
+   // left that needs to be considered.
++  // Rime: the part of the close button that sits inside the contents.
+   const int close_button_width =
+-      GetLayoutConstant(LayoutConstant::kTabCloseButtonSize) +
++      rime::kTabCloseButtonSize - rime::kTabCloseButtonEndOutset +
+       GetLayoutConstant(LayoutConstant::kTabAfterTitlePadding);
+   const bool large_enough_for_close_button = mouse_hovered_ &&
+       available_width >= (touch_ui ? kTouchMinimumContentsWidthForCloseButtons
+--- a/chrome/browser/ui/views/tabs/tab/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/tab/BUILD.gn
+@@ -70,6 +70,8 @@
+     "//chrome/browser/ui/views/frame",
+     "//chrome/browser/ui/views/frame:browser_view_header",
+     "//chrome/browser/ui/views/permissions/chip",
++    "//chrome/browser/ui/views/rime:aside_metrics",
++    "//chrome/browser/ui/views/rime:tab_row_icons",
+     "//chrome/browser/ui/views/tabs:base",
+     "//chrome/browser/ui/views/tabs:container_tab_accent",
+     "//chrome/browser/ui/views/tabs:tab",
+--- a/chrome/browser/ui/views/tabs/tab/tab_close_button.cc
++++ b/chrome/browser/ui/views/tabs/tab/tab_close_button.cc
+@@ -8,6 +8,8 @@
+ 
+ #include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/views/rime/aside_metrics.h"
++#include "chrome/browser/ui/views/rime/tab_row_icons.h"
+ #include "chrome/browser/ui/views/tabs/tab.h"
+ #include "chrome/browser/ui/views/tabs/tab_slot_controller.h"
+ #include "components/strings/grit/components_strings.h"
+@@ -33,23 +35,15 @@
+ #endif
+ 
+ namespace {
++// Rime: Aside's close button, a square that is all hit target and highlight.
+ gfx::Size GetButtonSize() {
+-  // The close button is larger than the icon inside to provide a larger hit
+-  // target.
+-  constexpr int kButtonPadding = 12;
+-  const int icon_size = GetLayoutConstant(LayoutConstant::kTabCloseButtonSize);
+-  const int button_size = icon_size + kButtonPadding;
+-  return gfx::Size(button_size, button_size);
++  return gfx::Size(rime::kTabCloseButtonSize, rime::kTabCloseButtonSize);
+ }
+ 
+-const gfx::Insets kInkDropInsets = gfx::Insets::VH(1, 0);
+-constexpr int kCornerRadius = 4;
+-
+-// Spacious density uses the whole button, including its padding, as the hit
+-// target and the highlight. The button is square, so keep the highlight square
+-// too.
++constexpr int kCornerRadius = rime::kTabCloseButtonCornerRadius;
++
+ gfx::Insets GetInkDropInsets() {
+-  return IsSpaciousUiDensity() ? gfx::Insets(1) : kInkDropInsets;
++  return gfx::Insets();
+ }
+ }  // namespace
+ 
+@@ -67,7 +61,8 @@
+   SetHasInkDropActionOnClick(true);
+ 
+   views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::ON);
+-  views::InkDrop::Get(this)->SetHighlightOpacity(0.16f);
++  views::InkDrop::Get(this)->SetHighlightOpacity(
++      rime::kTabCloseButtonHoverOpacity);
+   views::InkDrop::Get(this)->SetVisibleOpacity(0.14f);
+ 
+   SetImageCentered(true);
+@@ -222,22 +217,21 @@
+   return true;
+ }
+ void TabCloseButton::UpdateIcon() {
+-  const auto& icon = features::IsRoundedIconsEnabled()
+-                         ? kCloseWeight500CustomIcon
+-                         : kCloseTabChromeRefreshOldIcon;
++  // Rime: Aside's thin cross, drawn at the button's size.
++  const auto& icon = rime::kTabCloseIcon;
+ 
+   SetImageModel(views::Button::STATE_NORMAL,
+                 ui::ImageModel::FromVectorIcon(
+                     icon, colors_.foreground_color,
+-                    GetLayoutConstant(LayoutConstant::kTabCloseButtonSize)));
++                    rime::kTabCloseButtonSize));
+   SetImageModel(views::Button::STATE_HOVERED,
+                 ui::ImageModel::FromVectorIcon(
+                     icon, colors_.foreground_color,
+-                    GetLayoutConstant(LayoutConstant::kTabCloseButtonSize)));
++                    rime::kTabCloseButtonSize));
+   SetImageModel(views::Button::STATE_PRESSED,
+                 ui::ImageModel::FromVectorIcon(
+                     icon, colors_.foreground_color,
+-                    GetLayoutConstant(LayoutConstant::kTabCloseButtonSize)));
++                    rime::kTabCloseButtonSize));
+ }
+ 
+ BEGIN_METADATA(TabCloseButton)
