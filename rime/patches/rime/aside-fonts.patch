@@ -1,0 +1,73 @@
+--- a/ui/gfx/system_fonts_win.cc
++++ b/ui/gfx/system_fonts_win.cc
+@@ -87,6 +87,31 @@
+     }
+   }
+ 
++  // Rime: Aside's window chrome is set in Segoe UI Variable, the Windows 11
++  // UI font, so use it in place of Segoe UI where Windows has it.
++  static void UseSegoeUIVariable(LOGFONT* logfont) {
++    constexpr wchar_t kSegoeUI[] = L"Segoe UI";
++    constexpr wchar_t kSegoeUIVariable[] = L"Segoe UI Variable Text";
++    if (_wcsicmp(logfont->lfFaceName, kSegoeUI) != 0) {
++      return;
++    }
++    LOGFONT variable = *logfont;
++    base::wcslcpy(variable.lfFaceName, kSegoeUIVariable,
++                  std::size(variable.lfFaceName));
++    base::win::ScopedGDIObject<HFONT> font(::CreateFontIndirect(&variable));
++    if (!font.get()) {
++      return;
++    }
++    base::win::ScopedGetDC screen_dc(nullptr);
++    base::win::ScopedSelectObject scoped_font(screen_dc, font.get());
++    wchar_t face[LF_FACESIZE] = {};
++    ::GetTextFace(screen_dc, LF_FACESIZE, face);
++    // Without the font, Windows maps the name to another one.
++    if (_wcsicmp(face, kSegoeUIVariable) == 0) {
++      *logfont = variable;
++    }
++  }
++
+   static Font GetFontFromLOGFONT(const LOGFONT& logfont) {
+     // Finds a matching font by triggering font mapping. The font mapper finds
+     // the closest physical font for a given logical font.
+@@ -209,6 +234,7 @@
+ 
+     // Make adjustments to the font as necessary.
+     AdjustLOGFONT(font_adjustment, logfont);
++    UseSegoeUIVariable(logfont);
+ 
+     // Cap at minimum font size.
+     logfont->lfHeight = AdjustFontSize(logfont->lfHeight, 0);
+--- a/ui/base/webui/web_ui_util.cc
++++ b/ui/base/webui/web_ui_util.cc
+@@ -249,6 +249,14 @@
+   font_family = "\"" + font_name + "\", " + font_family;
+ #endif  // BUILDFLAG(IS_LINUX)
+ 
++  // Rime: Aside's pages are set in Timeless Sans, used here when it is
++  // installed (it is free from timeless.co, but may not be redistributed), and
++  // otherwise in Segoe UI Variable, like the window chrome.
++  font_family =
++      "\"Timeless Sans Grotesk\", \"Timeless Sans\", \"Segoe UI Variable "
++      "Text\", " +
++      font_family;
++
+   return font_family;
+ }
+ 
+--- a/content/browser/renderer_host/render_view_host_impl.cc
++++ b/content/browser/renderer_host/render_view_host_impl.cc
+@@ -141,6 +141,11 @@
+                  int32_t* size) {
+   const gfx::Font& font = gfx::win::GetSystemFont(system_font);
+   *name = base::UTF8ToUTF16(font.GetFontName());
++  // Rime: the browser's own UI is set in Segoe UI Variable, but web pages
++  // keep Windows' system font, so their layout is as in other browsers.
++  if (*name == u"Segoe UI Variable Text") {
++    *name = u"Segoe UI";
++  }
+   *size = font.GetFontSize();
+ }
+ #endif  // BUILDFLAG(IS_WIN)
