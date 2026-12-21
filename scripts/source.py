@@ -22,6 +22,8 @@ import prune_binaries
 import replace_resources
 from _common import ENCODING, get_logger
 
+from rime.utils import rime_names
+
 from . import DOWNLOAD_CACHE, HELIUM_REPO, ROOT_DIR, SOURCE_TREE
 
 _PATCH_BIN = SOURCE_TREE / 'third_party/git/usr/bin/patch.exe'
@@ -122,6 +124,8 @@ def substitute():
         dry_run=False)
 
     i18n_apply.apply_translations(SOURCE_TREE)
+    # Then Helium becomes Rime, where it names the browser.
+    rime_names.do_substitution(SOURCE_TREE)
 
 
 def set_version():

@@ -3,5 +3,4 @@
 __pycache__
 /resources/generated
 /assets/*
-!/assets/rime-icon-flat.svg
 /reference

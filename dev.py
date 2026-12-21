@@ -22,6 +22,7 @@ from _common import USE_REGISTRY, ExtractorEnum
 PATCHES_DIR = ROOT_DIR / 'patches'
 SUBS_CACHE = BUILD_DIR / 'subs.tar.gz'
 NAMESUBS_CACHE = BUILD_DIR / 'namesubs.tar'
+RIME_NAMESUBS_CACHE = BUILD_DIR / 'rime_namesubs.tar'
 ARM = platform.machine().lower() in ('arm64', 'aarch64')
 
 
@@ -223,10 +224,14 @@ def namesub():
 
     python(HELIUM_REPO / 'utils/name_substitution.py', '--sub', '-t', SOURCE_TREE,
            '--backup-path', NAMESUBS_CACHE)
+    python(ROOT_DIR / 'rime/utils/rime_names.py', '--sub', '-t', SOURCE_TREE,
+           '--backup-path', RIME_NAMESUBS_CACHE)
 
 
 def nameunsub():
     """- undo name substitutions"""
+    python(ROOT_DIR / 'rime/utils/rime_names.py', '--unsub', '-t', SOURCE_TREE,
+           '--backup-path', RIME_NAMESUBS_CACHE)
     python(HELIUM_REPO / 'utils/name_substitution.py', '--unsub', '-t', SOURCE_TREE,
            '--backup-path', NAMESUBS_CACHE)
 
