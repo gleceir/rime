@@ -62,6 +62,20 @@
    if (is_split) {
      // Split tabs will recoup half of the tab overlap to reduce extra
      // whitespace.
+@@ -366,8 +367,11 @@
+     horizontal_padding = kTabShapeHorizontalInset;
+   }
+   horizontal_padding += GetTabHorizontalPadding();
+-  return gfx::Insets::TLBR(vertical_padding, horizontal_padding,
+-                           vertical_padding, horizontal_padding);
++  // Rime: the tab row is taller than its 33 DIP pills, so lift the contents
++  // a pixel to center them on the pill, as in Aside.
++  const int rime_lift = IsSpaciousUiDensity() ? 0 : 1;
++  return gfx::Insets::TLBR(vertical_padding - rime_lift, horizontal_padding,
++                           vertical_padding + rime_lift, horizontal_padding);
+ }
+ 
+ float TabStyle::GetSelectedTabOpacity() const {
 --- a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
 +++ b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
 @@ -31,10 +31,12 @@
@@ -201,3 +215,18 @@
    }
    float right = aligned_bounds.right() - extension_corner_radius;
    float bottom = top + tab_height;
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -630,8 +630,10 @@
+     const int title_width = std::max(title_right - title_left, 0);
+     // The Label will automatically center the font's cap height within the
+     // provided vertical space.
+-    const gfx::Rect title_bounds(title_left, GetLocalBounds().y(), title_width,
+-                                 GetLocalBounds().height());
++    // Rime: the contents' space, so the title centers on the pill with the
++    // favicon and close button.
++    const gfx::Rect title_bounds(title_left, contents_rect.y(), title_width,
++                                 contents_rect.height());
+     show_title = title_width > 0;
+ 
+     if (title_bounds != target_title_bounds_) {
