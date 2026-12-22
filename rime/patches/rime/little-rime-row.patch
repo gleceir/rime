@@ -1,0 +1,350 @@
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -778,6 +778,7 @@
+   public_deps = [
+     ":browser_view_header",
+     "//chrome/browser/ui/rime:floating_url_bar",
++    "//chrome/browser/ui/rime:little_rime",
+     "//chrome/browser/ui/rime:peek",
+   ]
+   deps = [
+@@ -1853,6 +1854,8 @@
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/color:color_headers",
+       "//chrome/browser/ui/views/helium:native_frame_materials",
++      "//chrome/browser/ui/rime:little_rime",
++      "//chrome/browser/ui/views/rime:aside_metrics",
+       "//chrome/browser/ui/views/rime:window_backdrop",
+       "//chrome/browser/ui/views/tabs:new_tab_button",
+       "//chrome/browser/ui/views/tabs:tab_strip",
+@@ -3070,9 +3073,12 @@
+     ":browser_view_layout_impl",
+   ]
+   deps = [
++    ":browser_view_header",
+     ":frame",
+     ":multi_contents_view",
++    "//chrome/browser/ui/rime:little_rime",
+     "//chrome/browser/ui/views/infobars",
++    "//chrome/browser/ui/views/rime:aside_metrics",
+     "//ui/gfx/geometry",
+     "//ui/views",
+   ]
+--- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc
++++ b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
+@@ -29,6 +29,7 @@
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/rime/little_rime.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/rime/window_backdrop_win.h"
+@@ -177,6 +178,12 @@
+   if (GetBrowserView()->GetTabStripVisible()) {
+     return TopAreaHeight(restored);
+   }
++  // Rime: Little Rime's toolbar is its title row, so the client area starts
++  // at the top of the window, beside the window buttons.
++  if (rime::IsLittleRime(GetBrowserView()->browser()) &&
++      !browser_widget()->IsFullscreen()) {
++    return WindowTopY();
++  }
+   return TitlebarHeight(restored);
+ }
+ 
+@@ -588,6 +595,10 @@
+ }
+ 
+ int BrowserFrameViewWin::GetFrameHeight() const {
++  // Rime: the window buttons are as tall as Little Rime's one row.
++  if (rime::IsLittleRime(GetBrowserView()->browser())) {
++    return rime::kLittleRimeRowHeight;
++  }
+   const auto info = GetClientFrameElementInfo();
+   if (info.tabstrip_preferred_height) {
+     return info.tabstrip_preferred_height - WindowTopY() -
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -217,6 +217,7 @@
+ #include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/rime/page_color_controller.h"
+ #include "chrome/browser/ui/views/rime/peek_controller.h"
++#include "chrome/browser/ui/rime/little_rime.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/sharing/sharing_dialog_view.h"
+ #include "chrome/browser/ui/views/sharing_hub/screenshot/screenshot_captured_bubble.h"
+@@ -4246,11 +4247,19 @@
+ }
+ 
+ bool BrowserView::ShouldShowWindowTitle() const {
++  // Rime: Little Rime's title row is its toolbar, which shows the address.
++  if (rime::IsLittleRime(browser_)) {
++    return false;
++  }
+   return WindowFeatureController::From(browser_)->SupportsWindowFeature(
+       WindowFeatureController::WindowFeature::kFeatureTitleBar);
+ }
+ 
+ bool BrowserView::ShouldShowWindowIcon() const {
++  // Rime: as for the title.
++  if (rime::IsLittleRime(browser_)) {
++    return false;
++  }
+ #if !BUILDFLAG(IS_CHROMEOS)
+   if (GetIsWebAppType() && !GetSupportsTabStrip()) {
+     return true;
+--- a/chrome/browser/ui/views/frame/layout/browser_view_popup_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_popup_layout_impl.cc
+@@ -4,7 +4,11 @@
+ 
+ #include "chrome/browser/ui/views/frame/layout/browser_view_popup_layout_impl.h"
+ 
++#include "chrome/browser/ui/rime/little_rime.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_view.h"
++#include "chrome/browser/ui/views/rime/aside_metrics.h"
++#include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/infobars/infobar_container_view.h"
+ #include "ui/views/controls/separator.h"
+@@ -20,6 +24,22 @@
+ }
+ 
+ BrowserViewPopupLayoutImpl::~BrowserViewPopupLayoutImpl() = default;
++
++bool BrowserViewPopupLayoutImpl::IsLittleRime() const {
++  const auto* const browser_view =
++      views::AsViewClass<BrowserView>(views().browser_view.get());
++  return browser_view && rime::IsLittleRime(browser_view->browser()) &&
++         !browser_view->IsFullscreen();
++}
++
++void BrowserViewPopupLayoutImpl::DoPostLayoutVisualAdjustments(
++    const BrowserLayoutParams& params) {
++  BrowserViewLayoutImpl::DoPostLayoutVisualAdjustments(params);
++  // Rime: clip Little Rime's page to its card's rounded corners.
++  views().multi_contents_view->SetBackgroundRadii(
++      IsLittleRime() ? gfx::RoundedCornersF(rime::kPagePanelCornerRadius)
++                     : gfx::RoundedCornersF());
++}
+ 
+ gfx::Size BrowserViewPopupLayoutImpl::GetMinimumSize(
+     const views::View* host) const {
+@@ -79,6 +99,21 @@
+                            top_container_layout.bounds.bottom()));
+   }
+ 
++  // Rime: in Little Rime the page sits in a rounded, outlined card inset from
++  // the window edges, as in the main window, below the row of chrome.
++  const bool little_rime = IsLittleRime();
++  gfx::Rect panel_bounds;
++  if (little_rime) {
++    const int margin = rime::kPagePanelMargin;
++    params.visual_client_area.Inset(gfx::Insets::TLBR(0, margin, margin, margin));
++    panel_bounds = params.visual_client_area;
++  }
++  if (IsParentedTo(views().rime_page_panel_border, views().browser_view)) {
++    gfx::Rect border_bounds = panel_bounds;
++    border_bounds.Outset(rime::kPagePanelBorderThickness);
++    layout.AddChild(views().rime_page_panel_border, border_bounds, little_rime);
++  }
++
+   // Lay out infobar container if present.
+   if (IsParentedTo(views().infobar_container, views().browser_view)) {
+     gfx::Rect infobar_bounds;
+@@ -113,6 +148,33 @@
+     bool needs_exclusion) const {
+   const int original_top = params.visual_client_area.y();
+ 
++  // Rime: Little Rime's toolbar is the title row, between the window's edge
++  // and its buttons.
++  if (IsLittleRime()) {
++    const gfx::SizeF leading = params.leading_exclusion.ContentWithPadding();
++    const gfx::SizeF trailing = params.trailing_exclusion.ContentWithPadding();
++    const int row = std::max(
++        rime::kLittleRimeRowHeight,
++        base::ClampCeil(std::max(leading.height(), trailing.height())));
++    const int start = base::ClampCeil(leading.width());
++    const int end = base::ClampCeil(trailing.width());
++    const bool show_toolbar = delegate().IsToolbarVisible();
++    if (IsParentedTo(views().toolbar, views().top_container)) {
++      layout.AddChild(
++          views().toolbar,
++          gfx::Rect(params.visual_client_area.x() + start, original_top,
++                    std::max(0, params.visual_client_area.width() - start -
++                                    end),
++                    row),
++          show_toolbar);
++    }
++    if (IsParentedTo(views().top_container_separator, views().top_container)) {
++      layout.AddChild(views().top_container_separator, gfx::Rect(), false);
++    }
++    return gfx::Rect(params.visual_client_area.x(), original_top,
++                     params.visual_client_area.width(), row);
++  }
++
+   // Layout starts beneath the caption buttons because title is laid out by the
+   // OS in popup mode.
+   params.SetTop(base::ClampCeil(
+--- a/chrome/browser/ui/views/frame/layout/browser_view_popup_layout_impl.h
++++ b/chrome/browser/ui/views/frame/layout/browser_view_popup_layout_impl.h
+@@ -27,6 +27,12 @@
+   gfx::Rect CalculateTopContainerLayout(ProposedLayout& layout,
+                                         BrowserLayoutParams params,
+                                         bool needs_exclusion) const override;
++  void DoPostLayoutVisualAdjustments(
++      const BrowserLayoutParams& params) override;
++
++ private:
++  // Rime: whether this is a Little Rime window, which has its own layout.
++  bool IsLittleRime() const;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_LAYOUT_BROWSER_VIEW_POPUP_LAYOUT_IMPL_H_
+--- a/chrome/browser/ui/views/location_bar/BUILD.gn
++++ b/chrome/browser/ui/views/location_bar/BUILD.gn
+@@ -76,6 +76,8 @@
+     "//chrome/browser:defaults",
+     "//chrome/browser/ui/views/helium:native_frame_materials",
+     "//chrome/browser/ui/views/rime:copy_url_button",
++    # Rime: Little Rime's address pill.
++    "//chrome/browser/ui/rime:little_rime",
+     "//chrome/browser/ui/views/bookmarks",
+     "//chrome/browser/ui/views/rime:frame_chip_colors",
+     # Rime: the suggestion panel's corners.
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -63,6 +63,7 @@
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
++#include "chrome/browser/ui/rime/little_rime.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/copy_url_button.h"
+ #include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+@@ -1119,14 +1120,44 @@
+     {
+       const OmniboxEditModel* edit_model =
+           GetOmniboxController()->edit_model();
++      const bool at_rest = edit_model->focus_state() == OMNIBOX_FOCUS_NONE &&
++                           !edit_model->user_input_in_progress();
++      // At rest, Little Rime shows only the site, centered in the pill with
++      // its icon, as in Little Zen, and so the placeholder of an empty one.
++      // Focused, it is left aligned as usual. Clicks on either side of the
++      // text still reach the omnibox.
++      const bool little_rime = is_popup_mode_ && rime::IsLittleRime(browser_);
++      const bool empty = omnibox_view_->GetText().empty();
++      if (little_rime && at_rest) {
++        const int group_start = location_icon_view_->GetVisible()
++                                    ? location_icon_view_->x()
++                                    : location_bounds.x();
++        const int text_width = std::min(
++            empty ? gfx::GetStringWidth(omnibox_view_->GetPlaceholderText(),
++                                        omnibox_view_->GetFontList()) +
++                        omnibox_view_->GetInsets().width()
++                  : omnibox_view_->GetTextWidth(),
++            location_bounds.width());
++        const int group_width = location_bounds.x() - group_start + text_width;
++        const int centered = (width() - group_width) / 2;
++        const int shift = std::clamp(
++            centered - group_start, 0,
++            std::max(0, location_bounds.right() - group_start - group_width));
++        if (shift > 0) {
++          if (location_icon_view_->GetVisible()) {
++            location_icon_view_->SetX(location_icon_view_->x() + shift);
++          }
++          gfx::Rect centered_bounds = location_bounds;
++          centered_bounds.Inset(gfx::Insets::TLBR(0, shift, 0, 0));
++          omnibox_view_->SetBoundsRect(centered_bounds);
++        }
++      }
+       gfx::Rect text_area = omnibox_view_->GetContentsBounds();
+       text_area.Offset(omnibox_view_->origin().OffsetFromOrigin());
+       page_title_label_->LayoutAfterText(
+           text_area,
+           omnibox_view_->GetTextWidth() - omnibox_view_->GetInsets().width(),
+-          omnibox_view_->GetText(),
+-          /*at_rest=*/edit_model->focus_state() == OMNIBOX_FOCUS_NONE &&
+-              !edit_model->user_input_in_progress());
++          omnibox_view_->GetText(), at_rest && !little_rime);
+     }
+   } else {
+     // Rime: no page title while the IME or suggestion text is showing.
+@@ -1668,6 +1699,16 @@
+     normal = SK_ColorTRANSPARENT;
+   }
+ 
++  // Rime: Little Rime's address bar is a pill on the window material, as in
++  // Little Zen, rather than the strip of a popup window.
++  const bool little_rime = is_popup_mode_ && rime::IsLittleRime(browser_);
++  if (little_rime && !high_contrast) {
++    normal = rime::GetFrameChipColor(*color_provider,
++                                     rime::FrameChip::kLocationBar);
++    hovered = rime::GetFrameChipColor(*color_provider,
++                                      rime::FrameChip::kLocationBarHovered);
++  }
++
+   background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
+   if (is_caret_visible) {
+     // Match the background color to the popup if the Omnibox is visibly
+@@ -1683,6 +1724,15 @@
+     background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
+   }
+ 
++  // Rime: focused, Little Rime's pill stays translucent on the window's
++  // acrylic, a step brighter, until the suggestions open below it.
++  if (little_rime && !high_contrast &&
++      (is_caret_visible || input_in_progress) &&
++      !GetOmniboxController()->IsPopupOpen()) {
++    background_color_ = rime::GetFrameChipColor(
++        *color_provider, rime::FrameChip::kLocationBarHovered);
++  }
++
+   // Rime: floating over the page, the address bar sits in a frosted box of its
+   // own (floating_url_bar_controller.cc), which shows through it until the
+   // suggestions open below.
+@@ -1705,7 +1755,7 @@
+     border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
+   }
+ 
+-  if (is_popup_mode_) {
++  if (is_popup_mode_ && !little_rime) {
+     SetBackground(views::CreateSolidBackground(background_color_));
+   } else if (!high_contrast && GetOmniboxController()->IsPopupOpen()) {
+     // Rime: the address row is the top of the suggestion panel, so it has the
+@@ -2083,6 +2133,10 @@
+   if (!is_popup_mode_) {
+     return;  // The border is painted by our Background.
+   }
++  // Rime: Little Rime's address bar is a pill, with no strip edges.
++  if (rime::IsLittleRime(browser_)) {
++    return;
++  }
+ 
+   gfx::Rect bounds(GetContentsBounds());
+   const SkColor border_color =
+@@ -2477,6 +2531,11 @@
+   RefreshBackground();
+   UpdateCopyUrlButton();
+ 
++  // Rime: Little Rime centers the site only at rest.
++  if (is_popup_mode_ && rime::IsLittleRime(browser_)) {
++    InvalidateLayout();
++  }
++
+   // The AI mode page action should only be visible when the omnibox
+   // is focused, so if there is a change in focus, refresh the icon.
+   RefreshAiModePageAction();
+@@ -2516,6 +2575,11 @@
+   RefreshAiModePageAction();
+ 
+   location_icon_view_->Update(false, false);
++
++  // Rime: Little Rime centers the site only at rest.
++  if (is_popup_mode_ && rime::IsLittleRime(browser_)) {
++    InvalidateLayout();
++  }
+ }
+ 
+ void LocationBarView::UpdateCopyUrlButton() {

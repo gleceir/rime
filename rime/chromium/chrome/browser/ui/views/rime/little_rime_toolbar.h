@@ -13,9 +13,9 @@ class View;
 
 namespace rime {
 
-// Sets up the toolbar of a Little Rime window, which shows only the location
-// bar: the address can be typed in, as in a normal window, and an Open as Tab
-// button is added at the end of `toolbar`.
+// Sets up the toolbar of a Little Rime window, which is the window's title
+// row, as in Little Zen: an Open in Rime button and Back before the
+// location bar, whose address can be typed in as in a normal window.
 void InitLittleRimeToolbar(BrowserWindowInterface* browser,
                            views::View* toolbar,
                            LocationBarView* location_bar);

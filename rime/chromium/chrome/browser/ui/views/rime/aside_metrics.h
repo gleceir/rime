@@ -28,6 +28,10 @@ inline constexpr int kOmniboxPanelCornerRadius = 8;
 // suggestion panel it opens into.
 inline constexpr int kFloatingUrlBarCornerRadius = 12;
 
+// Little Rime's one row of chrome, the window's title row, which holds its
+// toolbar beside the window buttons.
+inline constexpr int kLittleRimeRowHeight = 40;
+
 // The horizontal tab row's buttons. At rest the New Tab button is a dim plus
 // with no background; on hover a faint square shows behind it and the plus
 // brightens.
