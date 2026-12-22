@@ -72,10 +72,11 @@ Helium to Rime in every `.grd`, `.grdp` and `.xtb` file, and moves the
 translations to the new message fingerprints. `scripts/source.py` runs it in a
 build, and `he namesub`/`he nameunsub` run and undo it in a dev tree.
 
-Helium stays where it names Helium's project rather than the browser: Helium
-services and their servers (extension proxy, bangs, filter lists, spell check
-dictionaries, push server), Helium partners, search engines that Helium
-reviewed, and the Helium Authors in copyright and company names.
+Helium stays where it names Helium's project rather than the browser: the
+servers behind Rime services (extension proxy, bangs, filter lists, spell
+check dictionaries, push server), Helium partners, search engines that Helium
+reviewed, and the Helium Authors in copyright and company names. The services
+themselves are called Rime services.
 
 `BRANDING` (in `branding.patch`) sets the product name to Rime, which the
 executables' version information shows. The installer gets Rime's name from

@@ -9,7 +9,8 @@ turned Chrome and Chromium into Helium. This turns that Helium into Rime in the
 moves to the new text the same way Helium's does.
 
 Helium stays where it names Helium's project or its servers rather than the
-browser: Helium services, its push server, its partners, its authors.
+browser: its servers and push server, its partners, its authors. Helium
+services are called Rime services, as the browser's own features.
 
 Usage: rime_names.py --sub|--unsub -t <tree> [--backup-path <tar>]
 """
@@ -34,7 +35,7 @@ IGNORE_DIRS = ('.pc', 'chromeos', 'remoting', 'ash', 'testdata')
 _HELIUM = re.compile(
     r'(?<!development of )(?<!verified by )'
     r'\bHelium\b'
-    r'(?!\s+(?:[Ss]ervices|push server|servers|[Pp]artner|Authors|Web Push))')
+    r'(?!\s+(?:push server|servers|[Pp]artner|Authors|Web Push))')
 # Any "Helium" in a translation, inflected or not.
 _ANY_HELIUM = re.compile(r'\bHelium')
 
@@ -212,8 +213,8 @@ def _sanity():
     for source, expected in (
         ('Helium will fetch', 'Rime will fetch'),
         ("Helium's analysis", "Rime's analysis"),
-        ('Allow connecting to Helium services', 'Allow connecting to Helium services'),
-        ('Helium Services', 'Helium Services'),
+        ('Allow connecting to Helium services', 'Allow connecting to Rime services'),
+        ('Helium Services', 'Rime Services'),
         ('the Helium push server', 'the Helium push server'),
         ('downloads from Helium servers.', 'downloads from Helium servers.'),
         ('Helium Partner', 'Helium Partner'),
