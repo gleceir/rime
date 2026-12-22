@@ -9,21 +9,27 @@
 
 #include "base/auto_reset.h"
 #include "base/functional/bind.h"
+#include "base/containers/flat_set.h"
 #include "base/location.h"
+#include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/omnibox/omnibox_controller.h"
 #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
 #include "chrome/browser/ui/omnibox/omnibox_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
 #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
+#include "chrome/browser/ui/views/rime/aside_metrics.h"
 #include "chrome/browser/ui/views/rime/page_color.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
-#include "components/vector_icons/vector_icons.h"
 #include "components/prefs/pref_service.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/web_contents.h"
+#include "third_party/skia/include/core/SkRRect.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/color/color_id.h"
@@ -33,10 +39,9 @@
 #include "ui/events/event_handler.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
-#include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/color_utils.h"
-#include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/shadow_value.h"
 #include "ui/gfx/skia_paint_util.h"
 #include "ui/views/controls/webview/webview.h"
@@ -47,48 +52,47 @@
 namespace rime {
 namespace {
 
-constexpr int kCardCornerRadius = 12;
-constexpr int kCardPadding = 6;
-constexpr int kShadowElevation = 16;
-constexpr int kMinCardWidth = 420;
-constexpr int kMaxCardWidth = 760;
-constexpr int kEdgeMargin = 16;
+// The floating bar is the new tab page's search box (app.css in
+// new-tab-page.patch), lifted off the page: an acrylic box with a faint
+// outline, floating a quarter of the way down the page, as in Zen.
+constexpr int kBoxHeight = 48;
+constexpr int kBoxMaxWidth = 560;
+constexpr int kBoxSideMargin = 32;
+constexpr int kBoxRadius = kFloatingUrlBarCornerRadius;
+constexpr float kBoxBlurSigma = 30.0f;
 
-// The bar for a new tab is laid out as on Rime's new tab page (app.css in
-// new-tab-page.patch): the mark, then the box, centered a little above the
-// middle of the page.
-constexpr int kNewTabLogoSize = 56;
-constexpr int kNewTabLogoGap = 28;
-constexpr int kNewTabBoxHeight = 48;
-constexpr int kNewTabBoxMaxWidth = 560;
-constexpr int kNewTabBoxSideMargin = 32;
-constexpr int kNewTabBoxRadius = 12;
-constexpr int kNewTabBoxPadding = 8;
-// The page's bottom padding, as a share of its height.
-constexpr float kNewTabRaise = 0.08f;
-
-// The new tab page's colors: the frost mark, and a translucent box with a
-// faint outline.
-struct NewTabColors {
-  SkColor logo_top;
-  SkColor logo_bottom;
-  SkColor box;
-  SkColor box_border;
+// The box's acrylic: the blurred page under a tint, as the window's own
+// acrylic is (Aside's #171717 dark tint in winui_backdrop_win.cc). Light only
+// on a light theme, where the omnibox's text is dark.
+struct BoxColors {
+  SkColor fill;
+  SkColor outline;
 };
 
-NewTabColors GetNewTabColors(bool dark) {
+BoxColors GetBoxColors(bool dark) {
   if (dark) {
-    return {SkColorSetRGB(0xEA, 0xF7, 0xFC), SkColorSetRGB(0x8E, 0xC9, 0xDD),
-            SkColorSetA(SK_ColorWHITE, 0x0F), SkColorSetA(SK_ColorWHITE, 0x14)};
+    return {SkColorSetARGB(0xCC, 0x17, 0x17, 0x17),
+            SkColorSetA(SK_ColorWHITE, 0x1F)};
   }
-  return {SkColorSetRGB(0x8C, 0xCB, 0xE0), SkColorSetRGB(0x2A, 0x84, 0xA4),
-          SkColorSetA(SK_ColorWHITE, 0x8C), SkColorSetA(SK_ColorBLACK, 0x12)};
+  return {SkColorSetARGB(0xCC, 0xF3, 0xF3, 0xF3),
+          SkColorSetA(SK_ColorBLACK, 0x14)};
 }
 
-gfx::ShadowValues GetCardShadows() {
-  return gfx::ShadowValue::MakeShadowValues(
-      kShadowElevation, SkColorSetA(SK_ColorBLACK, 0x3D),
-      SkColorSetA(SK_ColorBLACK, 0x1F));
+// A soft drop shadow, so the box stands out from the page: a wide, low one
+// and a tight one close to the box.
+gfx::ShadowValues GetBoxShadows() {
+  return {
+      gfx::ShadowValue(gfx::Vector2d(0, 12), 48,
+                       SkColorSetA(SK_ColorBLACK, 0x80)),
+      gfx::ShadowValue(gfx::Vector2d(0, 2), 8,
+                       SkColorSetA(SK_ColorBLACK, 0x4D)),
+  };
+}
+
+// The location bars floating now, in any window.
+base::flat_set<const LocationBar*>& FloatingLocationBars() {
+  static base::NoDestructor<base::flat_set<const LocationBar*>> bars;
+  return *bars;
 }
 
 // Keeps the location bar's slot in the toolbar while the bar floats.
@@ -103,23 +107,60 @@ class LocationBarPlaceholder : public views::View {
 BEGIN_METADATA(LocationBarPlaceholder)
 END_METADATA
 
+// The frosted box behind the location bar. It has a layer of its own, so the
+// page behind it can be blurred and its corners clipped; the location bar's
+// layer sits above it.
+class FloatingUrlBarBox : public views::View {
+  METADATA_HEADER(FloatingUrlBarBox, views::View)
+
+ public:
+  FloatingUrlBarBox() {
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+    layer()->SetBackgroundBlur(kBoxBlurSigma);
+    layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(kBoxRadius));
+    layer()->SetIsFastRoundedCorner(true);
+    SetCanProcessEventsWithinSubtree(false);
+  }
+  FloatingUrlBarBox(const FloatingUrlBarBox&) = delete;
+  FloatingUrlBarBox& operator=(const FloatingUrlBarBox&) = delete;
+  ~FloatingUrlBarBox() override = default;
+
+  // views::View:
+  void OnPaint(gfx::Canvas* canvas) override {
+    // Light or dark with the omnibox, so the text on it reads.
+    const BoxColors colors = GetBoxColors(color_utils::IsDark(
+        GetColorProvider()->GetColor(kColorOmniboxResultsBackground)));
+    canvas->DrawColor(colors.fill);
+    gfx::RectF outline(GetLocalBounds());
+    outline.Inset(0.5f);
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setStyle(cc::PaintFlags::kStroke_Style);
+    flags.setStrokeWidth(1);
+    flags.setColor(colors.outline);
+    canvas->DrawRoundRect(outline, kBoxRadius - 0.5f, flags);
+  }
+};
+
+BEGIN_METADATA(FloatingUrlBarBox)
+END_METADATA
+
 }  // namespace
 
-// The card the location bar floats in. It sits on its own layer at the top of
-// the browser view, with room around the card for its shadow.
-//
-// For a new tab on the window material it looks like the new tab page instead:
-// it covers the page, which is hidden behind the material meanwhile, with the
-// frost mark over a translucent box. Clicking beside the box closes it.
+// Holds the box and, while the bar floats, the location bar in it. It sits on
+// its own layer at the top of the browser view, with room around the box for
+// its shadow.
 class FloatingUrlBarHost : public views::View {
   METADATA_HEADER(FloatingUrlBarHost, views::View)
 
  public:
   explicit FloatingUrlBarHost(FloatingUrlBarController* controller)
-      : controller_(controller), escape_handler_(controller) {
+      : escape_handler_(controller) {
     SetPaintToLayer();
     layer()->SetFillsBoundsOpaquely(false);
     SetVisible(false);
+    AddChildView(std::make_unique<FloatingUrlBarBox>());
     // Sees key events on their way to the omnibox, which keeps Escape to
     // itself.
     AddPreTargetHandler(&escape_handler_);
@@ -128,125 +169,42 @@ class FloatingUrlBarHost : public views::View {
   FloatingUrlBarHost& operator=(const FloatingUrlBarHost&) = delete;
   ~FloatingUrlBarHost() override { RemovePreTargetHandler(&escape_handler_); }
 
-  // Whether the bar looks like the new tab page.
-  bool IsNewTabStyle() const {
-    return controller_->IsOpeningNewTab() && IsGlassPage(GetWidget());
-  }
-
-  // The card's bounds in this view.
-  gfx::Rect GetCardBounds() const {
-    if (IsNewTabStyle()) {
-      const gfx::Rect area = GetLocalBounds();
-      const int width =
-          std::max(0, std::min(kNewTabBoxMaxWidth,
-                               area.width() - 2 * kNewTabBoxSideMargin));
-      return gfx::Rect(area.x() + (area.width() - width) / 2,
-                       GetLogoBounds().bottom() + kNewTabLogoGap, width,
-                       kNewTabBoxHeight);
-    }
-    gfx::Rect card = GetLocalBounds();
-    card.Inset(-gfx::ShadowValue::GetMargin(GetCardShadows()));
-    return card;
+  // The box's bounds in this view: all of it but the room for the shadow.
+  gfx::Rect GetBoxBounds() const {
+    gfx::Rect box = GetLocalBounds();
+    box.Inset(-gfx::ShadowValue::GetMargin(GetBoxShadows()));
+    return box;
   }
 
   // views::View:
   void Layout(PassKey) override {
-    if (children().empty()) {
-      return;
+    // The location bar fills the box, so the suggestions open right under
+    // it.
+    const gfx::Rect box = GetBoxBounds();
+    for (views::View* child : children()) {
+      child->SetBoundsRect(box);
     }
-    gfx::Rect bounds = GetCardBounds();
-    if (IsNewTabStyle()) {
-      // The location bar keeps its own height, centered in the box.
-      const int height = std::min(
-          bounds.height(), children().front()->GetPreferredSize().height());
-      bounds.Inset(gfx::Insets::VH((bounds.height() - height) / 2,
-                                   kNewTabBoxPadding));
-    } else {
-      bounds.Inset(kCardPadding);
-    }
-    children().front()->SetBoundsRect(bounds);
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
-    const ui::ColorProvider* const color_provider = GetColorProvider();
-    if (IsNewTabStyle()) {
-      // The material's darkness follows the frame color, as in
-      // BrowserFrameViewWin::OnPaint().
-      const NewTabColors colors = GetNewTabColors(color_utils::IsDark(
-          color_provider->GetColor(ui::kColorFrameActive)));
-      PaintLogo(canvas, colors);
-      const gfx::RectF box(GetCardBounds());
-      cc::PaintFlags flags;
-      flags.setAntiAlias(true);
-      flags.setColor(colors.box);
-      canvas->DrawRoundRect(box, kNewTabBoxRadius, flags);
-      gfx::RectF outline = box;
-      outline.Inset(0.5f);
-      flags.setStyle(cc::PaintFlags::kStroke_Style);
-      flags.setStrokeWidth(1);
-      flags.setColor(colors.box_border);
-      canvas->DrawRoundRect(outline, kNewTabBoxRadius - 0.5f, flags);
-      return;
-    }
+    // Only the shadow: the box itself is see-through.
+    const gfx::Rect box = GetBoxBounds();
+    canvas->sk_canvas()->clipRRect(
+        SkRRect::MakeRectXY(gfx::RectToSkRect(box), kBoxRadius, kBoxRadius),
+        SkClipOp::kDifference, /*do_anti_alias=*/true);
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
-    flags.setColor(color_provider->GetColor(kColorOmniboxResultsBackground));
-    flags.setLooper(gfx::CreateShadowDrawLooper(GetCardShadows()));
-    canvas->DrawRoundRect(GetCardBounds(), kCardCornerRadius, flags);
-  }
-
-  bool OnMousePressed(const ui::MouseEvent& event) override {
-    // Only the new tab style covers the page; a click on it beside the box is
-    // a click on the page, which closes the bar.
-    if (!IsNewTabStyle() || GetCardBounds().Contains(event.location())) {
-      return false;
-    }
-    controller_->Close(/*focus_page=*/true);
-    return true;
+    flags.setColor(SK_ColorBLACK);
+    flags.setLooper(gfx::CreateShadowDrawLooper(GetBoxShadows()));
+    canvas->DrawRoundRect(box, kBoxRadius, flags);
   }
 
   void OnThemeChanged() override {
     views::View::OnThemeChanged();
-    // The new tab style comes and goes with the window material.
-    controller_->UpdateBounds();
-    InvalidateLayout();
     SchedulePaint();
   }
 
  private:
-  gfx::Rect GetLogoBounds() const {
-    const gfx::Rect area = GetLocalBounds();
-    const int group = kNewTabLogoSize + kNewTabLogoGap + kNewTabBoxHeight;
-    const int space =
-        area.height() - static_cast<int>(area.height() * kNewTabRaise);
-    return gfx::Rect(area.x() + (area.width() - kNewTabLogoSize) / 2,
-                     area.y() + std::max(0, (space - group) / 2),
-                     kNewTabLogoSize, kNewTabLogoSize);
-  }
-
-  // Draws Rime's mark with the frost gradient running down it.
-  void PaintLogo(gfx::Canvas* canvas, const NewTabColors& colors) {
-    const gfx::Rect logo = GetLogoBounds();
-    // The icon leaves a unit of its 56 unit canvas around the mark.
-    const int icon_size = kNewTabLogoSize * 56 / 54;
-    const gfx::ImageSkia mark = gfx::CreateVectorIcon(
-        vector_icons::kProductIcon, icon_size, SK_ColorWHITE);
-    const gfx::Point origin(logo.CenterPoint().x() - icon_size / 2,
-                            logo.CenterPoint().y() - icon_size / 2);
-
-    cc::PaintCanvas* const paint_canvas = canvas->sk_canvas();
-    const SkRect layer_bounds = gfx::RectToSkRect(logo);
-    paint_canvas->saveLayer(layer_bounds, cc::PaintFlags());
-    canvas->DrawImageInt(mark, origin.x(), origin.y());
-    cc::PaintFlags gradient;
-    gradient.setBlendMode(SkBlendMode::kSrcIn);
-    gradient.setShader(gfx::CreateGradientShader(
-        logo.top_center(), logo.bottom_center(), colors.logo_top,
-        colors.logo_bottom));
-    paint_canvas->drawRect(layer_bounds, gradient);
-    paint_canvas->restore();
-  }
-
   // Closes the bar on Escape.
   class EscapeHandler : public ui::EventHandler {
    public:
@@ -267,12 +225,15 @@ class FloatingUrlBarHost : public views::View {
     const raw_ptr<FloatingUrlBarController> controller_;
   };
 
-  const raw_ptr<FloatingUrlBarController> controller_;
   EscapeHandler escape_handler_;
 };
 
 BEGIN_METADATA(FloatingUrlBarHost)
 END_METADATA
+
+bool IsFloatingLocationBar(const LocationBar* location_bar) {
+  return location_bar && FloatingLocationBars().contains(location_bar);
+}
 
 FloatingUrlBarController::FloatingUrlBarController(BrowserView* browser_view)
     : FloatingUrlBar(browser_view->browser()), browser_view_(browser_view) {
@@ -288,10 +249,16 @@ FloatingUrlBarController::FloatingUrlBarController(BrowserView* browser_view)
   if (views::Widget* widget = browser_view_->GetWidget()) {
     widget_observation_.Observe(widget);
   }
+  TabStripModel* const tab_strip_model =
+      browser_view_->browser()->GetTabStripModel();
+  tab_strip_model->AddObserver(this);
+  Observe(tab_strip_model->GetActiveWebContents());
+  UpdateToolbarLocationBar();
 }
 
 FloatingUrlBarController::~FloatingUrlBarController() {
   destroying_ = true;
+  browser_view_->browser()->GetTabStripModel()->RemoveObserver(this);
   Close(/*focus_page=*/false);
   if (focus_manager_) {
     focus_manager_->RemoveFocusChangeListener(this);
@@ -391,7 +358,9 @@ void FloatingUrlBarController::Float(Reason reason) {
     browser_view_->ReorderChildView(host_, browser_view_->children().size());
     host_->SetVisible(true);
   }
-  // The page colors follow, which can give the bar the new tab style.
+  FloatingLocationBars().insert(location_bar);
+  // Shown again, if it was hidden over the new tab page.
+  UpdateToolbarLocationBar();
   NotifyStateChanged();
   UpdateBounds();
   toolbar->InvalidateLayout();
@@ -412,9 +381,11 @@ void FloatingUrlBarController::Close(bool focus_page) {
     toolbar->RemoveChildViewT(placeholder_.ExtractAsDangling());
     host_->SetVisible(false);
   }
+  FloatingLocationBars().erase(location_bar);
   reason_ = Reason::kFocus;
   toolbar->InvalidateLayout();
   if (!destroying_) {
+    UpdateToolbarLocationBar();
     NotifyStateChanged();
   }
 
@@ -450,25 +421,74 @@ void FloatingUrlBarController::UpdateBounds() {
   const gfx::Rect area = views::View::ConvertRectToTarget(
       contents->parent(), browser_view_, contents->bounds());
 
-  if (host_->IsNewTabStyle()) {
-    // Covers the page, as the new tab page would.
-    host_->SetBoundsRect(area);
+  // As wide as the new tab page's box. Zen floats its bar a little above the
+  // middle of the page, leaving room for the suggestions below it.
+  const int width = std::max(
+      0, std::min(kBoxMaxWidth, area.width() - 2 * kBoxSideMargin));
+  gfx::Rect bounds(area.x() + (area.width() - width) / 2,
+                   area.y() + area.height() / 4, width, kBoxHeight);
+  // GetMargin() is negative, so this grows the bounds to fit the shadow.
+  bounds.Inset(gfx::ShadowValue::GetMargin(GetBoxShadows()));
+  host_->SetBoundsRect(bounds);
+}
+
+void FloatingUrlBarController::OnTabStripModelChanged(
+    TabStripModel* tab_strip_model,
+    const TabStripModelChange& change,
+    const TabStripSelectionChange& selection) {
+  if (selection.active_tab_changed() ||
+      change.type() == TabStripModelChange::kReplaced) {
+    Observe(tab_strip_model->GetActiveWebContents());
+    UpdateToolbarLocationBar();
+  }
+}
+
+void FloatingUrlBarController::DidStartNavigation(
+    content::NavigationHandle* navigation_handle) {
+  if (navigation_handle->IsInPrimaryMainFrame()) {
+    UpdateToolbarLocationBar();
+  }
+}
+
+void FloatingUrlBarController::DidFinishNavigation(
+    content::NavigationHandle* navigation_handle) {
+  // A navigation that didn't commit can leave the new tab page showing.
+  if (navigation_handle->IsInPrimaryMainFrame()) {
+    UpdateToolbarLocationBar();
+  }
+}
+
+bool FloatingUrlBarController::ShouldHideToolbarLocationBar() const {
+  LocationBarView* const location_bar = GetLocationBar();
+  if (!location_bar || is_floating() ||
+      browser_view_->browser()->GetType() !=
+          BrowserWindowInterface::TYPE_NORMAL) {
+    return false;
+  }
+  // Focused, as with Ctrl+L when the bar doesn't float, it shows in place.
+  views::View* const focused =
+      focus_manager_ ? focus_manager_->GetFocusedView() : nullptr;
+  if (focused && location_bar->Contains(focused)) {
+    return false;
+  }
+  content::WebContents* const contents = web_contents();
+  return contents && IsNewTabPageUrl(contents->GetVisibleURL());
+}
+
+void FloatingUrlBarController::UpdateToolbarLocationBar() {
+  LocationBarView* const location_bar = GetLocationBar();
+  if (!location_bar || !location_bar->layer()) {
     return;
   }
-
-  const int max_width = std::max(0, area.width() - 2 * kEdgeMargin);
-  const int width = std::min(
-      max_width, std::clamp(area.width() * 11 / 20, kMinCardWidth,
-                            kMaxCardWidth));
-  const int height = GetLocationBar()->GetPreferredSize().height() +
-                     2 * kCardPadding;
-  // Zen floats its bar a little above the middle of the page, leaving room
-  // for the suggestions below it.
-  gfx::Rect bounds(area.x() + (area.width() - width) / 2,
-                   area.y() + area.height() / 4, width, height);
-  // GetMargin() is negative, so this grows the bounds to fit the shadow.
-  bounds.Inset(gfx::ShadowValue::GetMargin(GetCardShadows()));
-  host_->SetBoundsRect(bounds);
+  const bool hide = ShouldHideToolbarLocationBar();
+  if (hide == toolbar_location_bar_hidden_) {
+    return;
+  }
+  toolbar_location_bar_hidden_ = hide;
+  // Hidden by its layer rather than SetVisible(), so the toolbar keeps its
+  // layout and the buttons around the bar stay where they are.
+  location_bar->layer()->SetOpacity(hide ? 0.0f : 1.0f);
+  location_bar->SetCanProcessEventsWithinSubtree(!hide);
 }
 
 void FloatingUrlBarController::OnDidChangeFocus(views::View* focused_before,
@@ -482,6 +502,8 @@ void FloatingUrlBarController::OnDidChangeFocus(views::View* focused_before,
   }
   const bool in_location_bar =
       focused_now && location_bar->Contains(focused_now);
+  // Over the new tab page, the toolbar's bar shows only while focused.
+  UpdateToolbarLocationBar();
 
   // The focus change is still being handled, so move views afterwards.
   if (is_floating() && !in_location_bar) {

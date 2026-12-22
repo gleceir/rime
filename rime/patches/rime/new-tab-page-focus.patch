@@ -1,0 +1,38 @@
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -4,6 +4,7 @@
+ 
+ import '/strings.m.js';
+ import './ntp_searchbox.js';
++import type {NtpSearchboxElement} from './ntp_searchbox.js';
+ 
+ import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_listener/colors_css_updater.js';
+ import {GlifAnimationState, VoiceSearchAction as ComposeVoiceSearchAction} from 'chrome://resources/cr_components/composebox/common.js';
+@@ -759,6 +760,13 @@ export class AppElement extends AppElementBase {
+ 
+   override firstUpdated() {
+     this.pageHandler_.onAppRendered(WindowProxy.getInstance().now());
++    // Rime: the address bar is hidden on this page, so typing goes to the
++    // page's own search box.
++    const searchbox =
++        this.shadowRoot.querySelector<NtpSearchboxElement>('#searchbox');
++    if (searchbox) {
++      searchbox.updateComplete.then(() => searchbox.focusInput());
++    }
+     // Let the browser breathe and then render remaining elements.
+     WindowProxy.getInstance().waitForLazyRender().then(async () => {
+       // Wait for lazy_load.js to execute so that custom elements inside
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -976,8 +976,10 @@ bool BrowserWebContentsDelegate::ShouldFocusLocationBarByDefault(
+       return false;
+     }
+ 
++    // Rime: the new tab page hides the address bar and takes typing in its
++    // own search box, so the page keeps focus.
+     if (search::IsNewTabOrigin(url) || search::IsNewTabOrigin(virtual_url)) {
+-      return true;
++      return false;
+     }
+ 
+     if (search::IsSplitViewNewTabPage(url)) {

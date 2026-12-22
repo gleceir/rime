@@ -7,7 +7,6 @@
 #include "base/location.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/ui/rime/floating_url_bar.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -16,31 +15,17 @@
 #include "chrome/browser/ui/views/helium/native_frame_materials.h"
 #include "chrome/browser/ui/views/rime/page_color.h"
 #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
-#include "chrome/common/webui_url_constants.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/common/url_constants.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/color_utils.h"
-#include "ui/aura/window.h"
 #include "ui/compositor/layer.h"
 #include "ui/native_theme/native_theme.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
 
 namespace rime {
-
-namespace {
-
-// chrome://newtab, and chrome://new-tab-page that it loads.
-bool IsNewTabPage(const GURL& url) {
-  return url.SchemeIs(content::kChromeUIScheme) &&
-         (url.host() == chrome::kChromeUINewTabHost ||
-          url.host() == chrome::kChromeUINewTabPageHost);
-}
-
-}  // namespace
 
 PageColorController::PageColorController(BrowserView* browser_view,
                                          views::View* panel_border)
@@ -55,18 +40,10 @@ PageColorController::PageColorController(BrowserView* browser_view,
         panel_border_->AddVisibleChangedCallback(base::BindRepeating(
             &PageColorController::ScheduleUpdate, base::Unretained(this)));
   }
-  if (FloatingUrlBar* const bar =
-          FloatingUrlBar::From(browser_view_->browser())) {
-    // Right away, so the bar opens on the material rather than the page.
-    floating_url_bar_subscription_ = bar->AddStateChangedCallback(
-        base::BindRepeating(&PageColorController::Update,
-                            base::Unretained(this)));
-  }
   ScheduleUpdate();
 }
 
 PageColorController::~PageColorController() {
-  SetHiddenContents(nullptr);
   browser_view_->browser()->GetTabStripModel()->RemoveObserver(this);
 }
 
@@ -146,27 +123,20 @@ void PageColorController::Update() {
     browser_view_->InvalidateLayout();
   }
 
-  // Behind the floating URL bar for a new tab, the panel looks like the new
-  // tab page: no page on it at all, just the material.
-  const bool hide_page = glass && IsFloatingUrlBarOpeningNewTab();
-  SetHiddenContents(hide_page ? web_contents() : nullptr);
-
   // The new tab page is drawn straight onto the panel. A split view keeps
   // both pages opaque.
   content::WebContents* const contents = web_contents();
   const bool transparent_page =
-      glass && contents && (IsNewTabPage(contents->GetLastCommittedURL()) ||
-                            IsNewTabPage(contents->GetVisibleURL()));
+      glass && contents && (IsNewTabPageUrl(contents->GetLastCommittedURL()) ||
+                            IsNewTabPageUrl(contents->GetVisibleURL()));
   if (MultiContentsView* const multi = browser_view_->multi_contents_view()) {
     ContentsWebView* const active = multi->GetActiveContentsView();
     ContentsWebView* const inactive = multi->GetInactiveContentsView();
     if (active) {
       active->SetBackgroundVisible(!transparent_page);
-      active->layer()->SetOpacity(hide_page ? 0.0f : 1.0f);
     }
     if (inactive) {
       inactive->SetBackgroundVisible(true);
-      inactive->layer()->SetOpacity(1.0f);
     }
   }
 }
@@ -190,35 +160,11 @@ bool PageColorController::ShouldShowGlassPage() {
       browser_view_->IsInSplitView()) {
     return false;
   }
-  if (IsFloatingUrlBarOpeningNewTab()) {
-    return true;
-  }
   content::WebContents* const contents = web_contents();
   // While the tab navigates to or from the new tab page, it stays glass until
   // the other page commits, so neither page shows on the wrong background.
-  return contents && (IsNewTabPage(contents->GetLastCommittedURL()) ||
-                      IsNewTabPage(contents->GetVisibleURL()));
-}
-
-bool PageColorController::IsFloatingUrlBarOpeningNewTab() {
-  const FloatingUrlBar* const bar =
-      FloatingUrlBar::From(browser_view_->browser());
-  return bar && bar->IsOpeningNewTab();
-}
-
-void PageColorController::SetHiddenContents(content::WebContents* contents) {
-  if (hidden_contents_.get() == contents) {
-    return;
-  }
-  // Opacity rather than hiding the window, so the page isn't told it's
-  // hidden and keeps running as it was.
-  if (hidden_contents_ && hidden_contents_->GetNativeView()) {
-    hidden_contents_->GetNativeView()->layer()->SetOpacity(1.0f);
-  }
-  hidden_contents_ = contents ? contents->GetWeakPtr() : nullptr;
-  if (contents && contents->GetNativeView()) {
-    contents->GetNativeView()->layer()->SetOpacity(0.0f);
-  }
+  return contents && (IsNewTabPageUrl(contents->GetLastCommittedURL()) ||
+                      IsNewTabPageUrl(contents->GetVisibleURL()));
 }
 
 std::optional<SkColor> PageColorController::GetDesiredColor() {

@@ -11,11 +11,14 @@
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "chrome/browser/ui/rime/floating_url_bar.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/widget/widget_observer.h"
 
 class BrowserView;
+class LocationBar;
 class LocationBarView;
 
 namespace views {
@@ -26,11 +29,20 @@ namespace rime {
 
 class FloatingUrlBarHost;
 
+// Whether `location_bar` is floating over the page.
+bool IsFloatingLocationBar(const LocationBar* location_bar);
+
 // Floats the location bar over the page, like Zen's URL bar. It moves the
-// toolbar's LocationBarView into a card above the contents and back again, so
-// the omnibox and everything in it keep working as they are; a placeholder
-// keeps the toolbar's layout still while the bar is away.
+// toolbar's LocationBarView into a box above the contents, the new tab page's
+// search box, and back again, so the omnibox and everything in it keep
+// working as they are; a placeholder keeps the toolbar's layout still while
+// the bar is away.
+//
+// It also hides the location bar in the toolbar over the new tab page, where
+// the page's own search box is the place to type, unless it has focus.
 class FloatingUrlBarController : public FloatingUrlBar,
+                                 public TabStripModelObserver,
+                                 public content::WebContentsObserver,
                                  public views::FocusChangeListener,
                                  public views::ViewObserver,
                                  public views::WidgetObserver {
@@ -53,6 +65,18 @@ class FloatingUrlBarController : public FloatingUrlBar,
   bool ShowForNewTab() override;
   bool ShowForFocus() override;
   bool IsOpeningNewTab() const override;
+
+  // TabStripModelObserver:
+  void OnTabStripModelChanged(
+      TabStripModel* tab_strip_model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override;
+
+  // content::WebContentsObserver:
+  void DidStartNavigation(
+      content::NavigationHandle* navigation_handle) override;
+  void DidFinishNavigation(
+      content::NavigationHandle* navigation_handle) override;
 
   // views::FocusChangeListener:
   void OnWillChangeFocus(views::View* focused_before,
@@ -81,6 +105,10 @@ class FloatingUrlBarController : public FloatingUrlBar,
   void FloatFocusedLocationBar();
   void CloseIfFocusLeft();
 
+  bool ShouldHideToolbarLocationBar() const;
+  // Hides or shows the location bar in the toolbar for the new tab page.
+  void UpdateToolbarLocationBar();
+
   const raw_ptr<BrowserView> browser_view_;
   raw_ptr<FloatingUrlBarHost> host_ = nullptr;
   // Holds the location bar's place in the toolbar while it floats.
@@ -94,6 +122,7 @@ class FloatingUrlBarController : public FloatingUrlBar,
   // Set once the window is going away, when nothing else needs to hear that
   // the bar closed.
   bool destroying_ = false;
+  bool toolbar_location_bar_hidden_ = false;
   raw_ptr<views::FocusManager> focus_manager_ = nullptr;
 
   base::ScopedObservation<views::View, views::ViewObserver>

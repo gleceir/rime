@@ -7,6 +7,8 @@
 
 #include "base/functional/bind.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/common/webui_url_constants.h"
+#include "content/public/common/url_constants.h"
 #include "ui/base/class_properties.h"
 #include "ui/base/class_property.h"
 #include "ui/color/color_id.h"
@@ -18,6 +20,7 @@
 #include "ui/gfx/color_utils.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
+#include "url/gurl.h"
 
 namespace rime {
 namespace {
@@ -275,6 +278,12 @@ void EnsurePageColorMixerRegistered() {
 SkColor GetPageColorForeground(SkColor background) {
   return color_utils::IsDark(background) ? SkColorSetRGB(0xE8, 0xEA, 0xED)
                                          : SkColorSetRGB(0x1F, 0x1F, 0x1F);
+}
+
+bool IsNewTabPageUrl(const GURL& url) {
+  return url.SchemeIs(content::kChromeUIScheme) &&
+         (url.host() == chrome::kChromeUINewTabHost ||
+          url.host() == chrome::kChromeUINewTabPageHost);
 }
 
 bool IsGlassPage(const views::Widget* widget) {

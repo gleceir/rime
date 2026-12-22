@@ -24,6 +24,10 @@ inline constexpr int kPagePanelBorderThickness = 1;
 // bar shares at its top.
 inline constexpr int kOmniboxPanelCornerRadius = 8;
 
+// The floating address bar's box, the new tab page's search box, and the
+// suggestion panel it opens into.
+inline constexpr int kFloatingUrlBarCornerRadius = 12;
+
 // The horizontal tab row's buttons. At rest the New Tab button is a dim plus
 // with no background; on hover a faint square shows behind it and the plus
 // brightens.

@@ -8,6 +8,8 @@
 
 #include "third_party/skia/include/core/SkColor.h"
 
+class GURL;
+
 namespace ui {
 class ColorProvider;
 struct ColorProviderKey;
@@ -49,6 +51,10 @@ SkColor GetPageColorForeground(SkColor background);
 // around it. The window keeps a page color then too, an opaque stand-in for
 // the darkened material, so the toolbar's text and icons, and the colors
 // Chrome derives from the toolbar, suit it.
+
+// Whether `url` is the new tab page: chrome://newtab, or the
+// chrome://new-tab-page it loads.
+bool IsNewTabPageUrl(const GURL& url);
 
 // Whether `widget`'s window shows the new tab page that way.
 bool IsGlassPage(const views::Widget* widget);

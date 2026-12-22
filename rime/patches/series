@@ -15,3 +15,5 @@ rime/little-rime.patch
 rime/peek.patch
 rime/address-bar-buttons.patch
 rime/new-tab-page.patch
+rime/floating-url-bar-box.patch
+rime/new-tab-page-focus.patch

@@ -26,8 +26,7 @@ namespace rime {
 // background color. See page_color.h for how the color reaches the toolbar.
 //
 // On the new tab page the panel shows the window material instead, darkened,
-// and the page is drawn straight onto it. The floating URL bar for a new tab
-// looks the same: while it's open, the page is hidden behind the material.
+// and the page is drawn straight onto it.
 class PageColorController : public TabStripModelObserver,
                             public content::WebContentsObserver {
  public:
@@ -62,16 +61,10 @@ class PageColorController : public TabStripModelObserver,
   bool CanColorPanel();
   bool ShouldShowGlassPage();
   std::optional<SkColor> GetDesiredColor();
-  bool IsFloatingUrlBarOpeningNewTab();
-  // Hides `contents`, and shows the page hidden before.
-  void SetHiddenContents(content::WebContents* contents);
 
   const raw_ptr<BrowserView> browser_view_;
   const raw_ptr<views::View> panel_border_;
   base::CallbackListSubscription panel_border_visible_subscription_;
-  base::CallbackListSubscription floating_url_bar_subscription_;
-  // The page hidden behind the floating URL bar for a new tab.
-  base::WeakPtr<content::WebContents> hidden_contents_;
   bool update_scheduled_ = false;
 
   base::WeakPtrFactory<PageColorController> weak_factory_{this};

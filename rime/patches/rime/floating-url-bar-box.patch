@@ -1,0 +1,168 @@
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -65,6 +65,7 @@
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/copy_url_button.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
+ #include "chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h"
+ #include "ui/views/bubble/bubble_dialog_delegate_view.h"
+@@ -1682,6 +1683,14 @@ void LocationBarView::RefreshBackground() {
+     background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
+   }
+ 
++  // Rime: floating over the page, the address bar sits in a frosted box of its
++  // own (floating_url_bar_controller.cc), which shows through it until the
++  // suggestions open below.
++  if (!is_popup_mode_ && !high_contrast && rime::IsFloatingLocationBar(this) &&
++      !GetOmniboxController()->IsPopupOpen()) {
++    background_color_ = SK_ColorTRANSPARENT;
++  }
++
+   SkColor border_color = SK_ColorTRANSPARENT;
+   if (high_contrast) {
+     // High contrast schemes get a border stroke even on a rounded omnibox.
+@@ -1701,10 +1710,12 @@ void LocationBarView::RefreshBackground() {
+   } else if (!high_contrast && GetOmniboxController()->IsPopupOpen()) {
+     // Rime: the address row is the top of the suggestion panel, so it has the
+     // panel's top corners and runs straight into the list below it.
++    // Floating, the panel has the floating box's corners.
++    const int radius = rime::IsFloatingLocationBar(this)
++                           ? rime::kFloatingUrlBarCornerRadius
++                           : rime::kOmniboxPanelCornerRadius;
+     SetBackground(views::CreateRoundedRectBackground(
+-        background_color_,
+-        gfx::RoundedCornersF(rime::kOmniboxPanelCornerRadius,
+-                             rime::kOmniboxPanelCornerRadius, 0, 0)));
++        background_color_, gfx::RoundedCornersF(radius, radius, 0, 0)));
+   } else {
+     SetBackground(CreateRoundRectBackground(
+         background_color_, border_color, size(),
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -68,6 +68,7 @@
+ #include "chrome/browser/ui/views/omnibox/omnibox_text_view.h"
+ #include "chrome/browser/ui/views/page_action/page_action_container_view.h"
+ #include "chrome/browser/ui/views/page_action/page_action_view.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/rime/page_color.h"
+ #include "chrome/browser/ui/views/send_tab_to_self/send_tab_to_self_bubble_controller.h"
+ #include "chrome/common/pref_names.h"
+@@ -2216,6 +2217,14 @@ bool OmniboxViewViews::ShouldShowPlaceholderText() const {
+     return false;
+   }
+ 
++  // Rime: floating, the bar is the new tab page's search box, which names
++  // the search engine while it's empty.
++  if (location_bar_view_ && rime::IsFloatingLocationBar(location_bar_view_) &&
++      controller()->edit_model()->keyword_placeholder().empty() &&
++      !controller()->edit_model()->is_keyword_selected()) {
++    return true;
++  }
++
+   return omnibox::ShouldShowPlaceholderText(
+       *controller(),
+       /*in_popup_state_transition=*/location_bar_view_ &&
+@@ -2765,9 +2774,11 @@ void OmniboxViewViews::PerformDrop(
+ }
+ 
+ void OmniboxViewViews::UpdatePlaceholderTextColor() {
++  // Rime: the search engine's placeholder is dimmed too, as in the new tab
++  // page's search box, so it doesn't read as typed text.
+   SetPlaceholderTextColorId(omnibox::ShouldUseDimPlaceholderColor(*controller())
+                                 ? kColorOmniboxForegroundDisabled
+-                                : kColorOmniboxText);
++                                : kColorOmniboxTextDimmed);
+ }
+ 
+ BEGIN_METADATA(OmniboxViewViews)
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
+@@ -22,6 +22,7 @@
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_webui_base_content.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "components/omnibox/common/omnibox_features.h"
+ #include "ui/base/cursor/cursor.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+@@ -231,9 +232,12 @@ RoundedOmniboxResultsFrame::RoundedOmniboxResultsFrame(
+     views::View* contents,
+     LocationBar* location_bar,
+     bool forward_mouse_events)
+-    : contents_(contents), forward_mouse_events_(forward_mouse_events) {
+-  // Rime: the panel has the corners of the page panel.
+-  const int corner_radius = rime::kOmniboxPanelCornerRadius;
++    : contents_(contents),
++      rime_location_bar_(location_bar),
++      forward_mouse_events_(forward_mouse_events) {
++  // Rime: the panel has the corners of the page panel, or of the floating
++  // address bar's box.
++  const int corner_radius = GetRimeCornerRadius();
+   auto* webui_content = GetOmniboxPopupWebUIBaseContent();
+   // When the page paints the popup's shadow, this frame must not paint a
+   // background, rounded corners or a shadow: the renderer draws all of them,
+@@ -361,8 +365,9 @@ void RoundedOmniboxResultsFrame::SetCutoutVisibility(bool visible) {
+ }
+ 
+ void RoundedOmniboxResultsFrame::SetElevation(int elevation) {
+-  // Rime: the panel has the corners of the page panel.
+-  const int corner_radius = rime::kOmniboxPanelCornerRadius;
++  // Rime: the panel has the corners of the page panel, or of the floating
++  // address bar's box.
++  const int corner_radius = GetRimeCornerRadius();
+   auto border = std::make_unique<views::BubbleBorder>(
+       views::BubbleBorder::Arrow::NONE,
+       elevation == 0 ? views::BubbleBorder::Shadow::NO_SHADOW
+@@ -387,7 +392,7 @@ void RoundedOmniboxResultsFrame::Layout(PassKey) {
+ 
+   if (top_background_->GetVisible()) {
+     gfx::Rect top_bounds(contents_host_->GetContentsBounds());
+-    top_bounds.set_height(GetNonResultSectionHeight(true));
++    top_bounds.set_height(GetRimeCutoutHeight());
+     top_bounds.Inset(GetLocationBarAlignmentInsets());
+     top_background_->SetBoundsRect(top_bounds);
+   }
+@@ -502,7 +507,22 @@ void RoundedOmniboxResultsFrame::OnMouseEvent(ui::MouseEvent* event) {
+ // Insets used to position |contents_| within |contents_host_|.
+ gfx::Insets RoundedOmniboxResultsFrame::GetContentInsets() const {
+   return gfx::Insets::TLBR(
+-      GetNonResultSectionHeight(top_background_->GetVisible()), 0, 0, 0);
++      top_background_->GetVisible() ? GetRimeCutoutHeight() : 0, 0, 0, 0);
++}
++
++// Rime: the cutout is as tall as the location bar itself, which is taller
++// while it floats, so the results start right under it.
++int RoundedOmniboxResultsFrame::GetRimeCutoutHeight() const {
++  const int height =
++      rime_location_bar_ ? rime_location_bar_->BoundsInScreen().height() : 0;
++  return height > 0 ? height + GetLocationBarAlignmentInsets().height()
++                    : GetNonResultSectionHeight(true);
++}
++
++int RoundedOmniboxResultsFrame::GetRimeCornerRadius() const {
++  return rime::IsFloatingLocationBar(rime_location_bar_)
++             ? rime::kFloatingUrlBarCornerRadius
++             : rime::kOmniboxPanelCornerRadius;
+ }
+ 
+ BEGIN_METADATA(RoundedOmniboxResultsFrame)
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
+@@ -89,9 +89,15 @@ class RoundedOmniboxResultsFrame : public views::View {
+ 
+   gfx::Insets GetContentInsets() const;
+ 
++  // Rime: the height of the location bar cutout, and the panel's corner.
++  int GetRimeCutoutHeight() const;
++  int GetRimeCornerRadius() const;
++
+   raw_ptr<views::View> top_background_ = nullptr;
+   raw_ptr<views::View> contents_host_ = nullptr;
+   raw_ptr<views::View> contents_;
++  // Rime: the location bar the panel opens under.
++  raw_ptr<const LocationBar> rime_location_bar_;
+ 
+   // Only used on platforms that support Aura (non-Mac).
+   [[maybe_unused]] bool forward_mouse_events_;
