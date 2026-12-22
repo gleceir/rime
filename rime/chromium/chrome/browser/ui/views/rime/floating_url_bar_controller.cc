@@ -438,6 +438,11 @@ void FloatingUrlBarController::Close(bool focus_page) {
 }
 
 void FloatingUrlBarController::UpdateBounds() {
+  // AddChildView() in the constructor themes the host, which calls this
+  // before host_ is assigned.
+  if (!host_) {
+    return;
+  }
   views::View* const contents = browser_view_->contents_container();
   if (!contents || !contents->parent()) {
     return;
