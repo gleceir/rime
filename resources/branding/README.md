@@ -1,18 +1,29 @@
-# Rime branding
+# Rime brand: soft crystal
 
-| File | What it is |
+The Rime mark is a six-armed ice crystal with crystal-cut tips and softly rounded corners.
+
+## Files
+
+| File | Use |
 | --- | --- |
-| `logo.svg` | The mark on its own: a six-bar asterisk with crystal-cut tips, in `#2A84A4` on a transparent background. 100 × 100 viewBox. |
-| `app_icon.svg` | The app icon: the mark in white on a flat `#2A84A4` rounded square. 1024 × 1024 viewBox, transparent outside the square. |
+| `app-icon.svg` | Main app icon. Rounded square with a navy gradient (`#173A4C` to `#08161E`), mark in white fading to ice blue (`#FFFFFF` to `#D3EAF2`), faint hairline edge. 1024 × 1024. |
+| `app-icon-teal.svg` | Same icon on a teal gradient (`#3597B8` to `#1D6B88`). |
+| `app-icon-flat.svg` | Flat version: pure white mark on a solid brand teal `#2A84A4` square, no gradients. |
+| `app-icon-flat-1024.png` | 1024 px render of the flat icon. |
+| `app-icon-1024.png`, `app-icon-teal-1024.png` | 1024 px renders of the two icons, transparent outside the square. |
+| `logo.svg` | The mark alone in brand teal `#2A84A4`, flat, transparent background. |
+| `logo-white.svg`, `logo-dark.svg` | The mark alone in white and in near-black `#0B1F2A`, for dark and light backgrounds. |
 
-Brand color: `#2A84A4`. To recolor, change the `fill` values in the SVG.
+Brand color: `#2A84A4`. All SVGs use a 1024 × 1024 viewBox and plain paths, so they scale cleanly.
 
-## Where these are used
+## Prompt for the rebranding agent
 
-[`rime/devutils/render_branding.py`](../../rime/devutils/render_branding.py)
-renders both files into `rime/resources/generated/`, and
-`rime/resources/rime_resources.txt` copies the results over Helium's icons in
-the source tree. `app_icon.svg` gives the app, document and installer icons, the
-Start tiles and the full-color logos; `logo.svg` gives the monochrome logos, the
-browser's vector icons, the favicons and the welcome page logo. See "Changing
-the icon" in [`rime/README.md`](../../rime/README.md).
+> Rebrand this Helium fork as **Rime** using the files in `resources/branding/`. Replace every Helium icon the
+> Windows build and installer use with the Rime icon (`app-icon.svg`, or `app-icon-1024.png` as the
+> raster source). Today `resources/generate_resources.txt` builds `generated/app.ico` and
+> `generated/document.ico` from `helium-chromium/resources/branding/app_icon/raw.png` and `file.png`,
+> and `resources/platform_resources.txt` copies them over Chromium's `chrome/app/theme/chromium/win/`
+> icons. Point those at Rime's files instead, generate `.ico` files with 16, 24, 32, 48, 64, 128 and
+> 256 px sizes, and use the same `.ico` for the installer (`ICON_FILE` in `installer/helium.nsi`).
+> Use `logo.svg` / `logo-white.svg` anywhere the UI shows the Helium logo. Don't edit files inside
+> the `helium-chromium` submodule; override them from this repo instead.
