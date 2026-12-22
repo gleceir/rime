@@ -8,6 +8,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/rime/settings_window.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/contents_web_view.h"
@@ -15,6 +16,8 @@
 #include "chrome/browser/ui/views/helium/native_frame_materials.h"
 #include "chrome/browser/ui/views/rime/page_color.h"
 #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+#include "chrome/common/pref_names.h"
+#include "components/prefs/pref_service.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/color/color_id.h"
@@ -40,6 +43,11 @@ PageColorController::PageColorController(BrowserView* browser_view,
         panel_border_->AddVisibleChangedCallback(base::BindRepeating(
             &PageColorController::ScheduleUpdate, base::Unretained(this)));
   }
+  pref_change_registrar_.Init(browser_view_->GetProfile()->GetPrefs());
+  pref_change_registrar_.Add(
+      prefs::kHeliumNativeFrameMaterials,
+      base::BindRepeating(&PageColorController::ScheduleUpdate,
+                          base::Unretained(this)));
   ScheduleUpdate();
 }
 
@@ -98,6 +106,21 @@ void PageColorController::Update() {
   if (!widget) {
     return;
   }
+
+  // The settings window's page draws its sidebar on the window material and
+  // its panes in a card of their own, so it is transparent whenever there is
+  // material to show.
+  if (IsSettingsWindow(browser_view_->browser())) {
+    if (MultiContentsView* const multi =
+            browser_view_->multi_contents_view()) {
+      if (ContentsWebView* const active = multi->GetActiveContentsView()) {
+        active->SetBackgroundVisible(
+            !helium::ShouldUseNativeFrameMaterials(browser_view_.get()));
+      }
+    }
+    return;
+  }
+
   const bool glass = ShouldShowGlassPage();
   std::optional<SkColor> color;
   if (glass) {

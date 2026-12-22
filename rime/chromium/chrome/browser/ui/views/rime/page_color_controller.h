@@ -10,6 +10,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "third_party/skia/include/core/SkColor.h"
 
@@ -65,6 +66,8 @@ class PageColorController : public TabStripModelObserver,
   const raw_ptr<BrowserView> browser_view_;
   const raw_ptr<views::View> panel_border_;
   base::CallbackListSubscription panel_border_visible_subscription_;
+  // Translucent window: the settings window's page shows the material.
+  PrefChangeRegistrar pref_change_registrar_;
   bool update_scheduled_ = false;
 
   base::WeakPtrFactory<PageColorController> weak_factory_{this};

@@ -114,3 +114,26 @@ source_set("peek") {
     "//url",
   ]
 }
+
+source_set("settings_window") {
+  sources = [
+    "settings_window.cc",
+    "settings_window.h",
+  ]
+  deps = [
+    "//base",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui:browser_init_state",
+    "//chrome/browser/ui:singleton_tabs",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/browser_window:create_browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/common:constants",
+    "//content/public/browser",
+    "//content/public/common",
+    "//ui/base",
+    "//ui/display",
+    "//ui/gfx/geometry",
+    "//url",
+  ]
+}

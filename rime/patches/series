@@ -27,3 +27,4 @@ rime/floating-url-bar-ntp-style.patch
 rime/floating-url-bar-horizontal.patch
 rime/floating-url-bar-open-panel.patch
 rime/floating-url-bar-trailing-padding.patch
+rime/settings-window.patch

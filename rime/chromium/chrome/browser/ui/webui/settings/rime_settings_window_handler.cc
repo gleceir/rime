@@ -1,0 +1,164 @@
+// You can use, redistribute, and/or modify this source code under
+// the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+#include "chrome/browser/ui/webui/settings/rime_settings_window_handler.h"
+
+#include <string>
+
+#include "base/functional/bind.h"
+#include "build/build_config.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/scoped_tabbed_browser_displayer.h"
+#include "chrome/browser/ui/singleton_tabs.h"
+#include "chrome/common/webui_url_constants.h"
+#include "content/public/browser/web_ui.h"
+#include "content/public/browser/web_ui_data_source.h"
+#include "content/public/common/url_constants.h"
+#include "url/gurl.h"
+
+#if BUILDFLAG(IS_WIN)
+#include "base/win/windows_version.h"
+#endif
+
+namespace settings {
+
+namespace {
+
+constexpr char16_t kUpdateCheck[] =
+    u"Tell me when a newer Rime is ready to build";
+constexpr char16_t kUpdateCheckDescription[] =
+    u"Every six hours, Rime asks GitHub whether the repository it was built "
+    u"from has newer commits, and puts a dot on the app menu if it does. "
+    u"Needs Rime services to be on.";
+
+}  // namespace
+
+RimeSettingsWindowHandler::RimeSettingsWindowHandler() = default;
+
+RimeSettingsWindowHandler::~RimeSettingsWindowHandler() = default;
+
+// static
+void RimeSettingsWindowHandler::AddStrings(
+    content::WebUIDataSource* html_source) {
+  // Rime's own strings are English only, so they are set here rather than in
+  // generated_resources.grd, whose IDs nearly every file depends on.
+  static constexpr struct {
+    const char* name;
+    const char16_t* value;
+  } kStrings[] = {
+      {"rimeWindowPaneGeneral", u"General"},
+      {"rimeWindowPaneTabs", u"Tabs"},
+      {"rimeWindowPaneLinks", u"Links"},
+      {"rimeWindowPaneAdvanced", u"Advanced"},
+      {"rimeWindowFilterNoResults", u"No settings here match your search."},
+      {"rimeWindowFilterMore", u"Search All Settings"},
+      {"rimeWindowAllSettings", u"All Settings"},
+      {"rimeWindowExtensions", u"Extensions"},
+      {"rimeWindowMoreSettings", u"More settings"},
+      {"rimeWindowOpensInTab", u"Opens in a tab"},
+      {"rimeWindowStartupPages", u"Pages to open"},
+      {"rimeWindowStartupPagesButton", u"Choose…"},
+      {"rimeWindowDefaultBrowserIsDefault", u"Rime is your default browser"},
+      {"rimeWindowDefaultBrowserNotDefault",
+       u"Rime works best as your default browser"},
+      {"rimeWindowUpdatesHeader", u"Updates"},
+      {"rimeWindowVersion", u"Version"},
+      {"rimeWindowAbout", u"About Rime"},
+      {"rimeWindowMode", u"Mode"},
+      {"rimeWindowModeSystem", u"Same as Windows"},
+      {"rimeWindowModeLight", u"Light"},
+      {"rimeWindowModeDark", u"Dark"},
+      {"rimeWindowWindowHeader", u"Window"},
+      {"rimeWindowPagesHeader", u"Web pages"},
+      {"rimeWindowFonts", u"Fonts"},
+      {"rimeWindowSidebarHeader", u"Sidebar"},
+      {"rimeWindowAddressBarHeader", u"Address bar"},
+      {"rimeWindowToolbar", u"Toolbar buttons"},
+      {"rimeWindowToolbarButton", u"Customize…"},
+      {"rimeWindowSidebarRight", u"Show the sidebar on the right"},
+      {"rimeWindowFramelessPinSidebar", u"Keep the sidebar showing"},
+      {"rimeWindowFramelessPinToolbar", u"Keep the toolbar showing"},
+      {"rimeWindowTabsBehaviorHeader", u"Opening and switching"},
+      {"rimeWindowPinnedHeader", u"Pinned tabs"},
+      {"rimeWindowHoverCardsHeader", u"Tab previews"},
+      {"rimeWindowPeekHeader", u"Peek"},
+      {"rimeWindowPeekIntro",
+       u"Peek opens a link in a card over the page you're on, for a quick "
+       u"look. Open it as a tab or in split view from the card's buttons."},
+      {"rimeWindowLittleRimeHeader", u"Little Rime"},
+      {"rimeWindowLittleRimeIntro",
+       u"Little Rime is a small window for one page. Choose Open in Rime to "
+       u"move the page into your main window."},
+      {"rimeWindowSearchEngine", u"Search engine used in the address bar"},
+      {"rimeWindowManageSearchEngines", u"Search engines and site search"},
+      {"rimeWindowBrowsingHeader", u"Browsing"},
+      {"rimeWindowSystemHeader", u"System"},
+      {"rimeWindowRestartNote", u"Takes effect when you restart Rime"},
+      {"rimeWindowRestart", u"Restart"},
+      {"rimeWindowLanguages", u"Languages and spell check"},
+      {"rimeWindowOpen", u"Open"},
+  };
+  for (const auto& string : kStrings) {
+    html_source->AddString(string.name, string.value);
+  }
+
+  // Rime services' update toggle describes Helium's updater, which Rime
+  // builds don't have. In Rime it only allows the check for newer commits.
+  for (const char* name : {"rimeWindowUpdateCheck", "heliumUpdatesToggle"}) {
+    html_source->AddString(name, kUpdateCheck);
+  }
+  for (const char* name : {"rimeWindowUpdateCheckDescription",
+                           "heliumUpdatesToggleDescription"}) {
+    html_source->AddString(name, kUpdateCheckDescription);
+  }
+
+  // Acrylic needs Windows 11 22H2; see rime::SupportsSystemBackdrop(). The
+  // full settings page reads the same value.
+#if BUILDFLAG(IS_WIN)
+  const bool translucent_supported =
+      base::win::GetVersion() >= base::win::Version::WIN11_22H2;
+#else
+  const bool translucent_supported = true;
+#endif
+  html_source->AddBoolean("rimeWindowTranslucentSupported",
+                          translucent_supported);
+  if (!translucent_supported) {
+    html_source->AddBoolean("showNativeFrameMaterialsOption", false);
+  }
+}
+
+void RimeSettingsWindowHandler::RegisterMessages() {
+  web_ui()->RegisterMessageCallback(
+      "rimeSettingsWindowOpenInTab",
+      base::BindRepeating(&RimeSettingsWindowHandler::HandleOpenInTab,
+                          base::Unretained(this)));
+}
+
+void RimeSettingsWindowHandler::HandleOpenInTab(const base::ListValue& args) {
+  if (args.empty() || !args[0].is_string()) {
+    return;
+  }
+  const GURL url(args[0].GetString());
+  // Only browser pages: the window has no business opening the web.
+  if (!url.is_valid() || !url.SchemeIs(content::kChromeUIScheme)) {
+    return;
+  }
+  Profile* const profile = Profile::FromWebUI(web_ui())->GetOriginalProfile();
+  // Finds or makes a window with tabs. There may be none to find, as the
+  // settings window can outlive the others, and none can be made while the
+  // browser shuts down or the profile is being deleted.
+  chrome::ScopedTabbedBrowserDisplayer displayer(profile);
+  BrowserWindowInterface* const browser = displayer.browser_window_interface();
+  if (!browser) {
+    return;
+  }
+  // A settings page takes over the settings tab, wherever it is.
+  ShowSingletonTabOverwritingNTP(
+      browser, url,
+      url.host() == chrome::kChromeUISettingsHost
+          ? NavigateParams::IGNORE_AND_NAVIGATE
+          : NavigateParams::RESPECT);
+}
+
+}  // namespace settings
