@@ -324,6 +324,8 @@ ICON_FILES = [
      20, 0xE8A7, 16, 0, "OpenInNewWindow"),
     ("chrome/app/vector_icons/open_in_new.icon",
      24, 0xE8A7, 19.2, 0, "OpenInNewWindow"),
+    ("chrome/app/vector_icons/split_scene.icon",
+     24, 0xF57C, 19.2, STRAIGHT, "SplitView"),
     ("components/vector_icons/folder_flippable.icon",
      20, 0xE8B7, 16, FLIP, "Folder"),
     ("components/vector_icons/folder_filled.icon",
