@@ -75,7 +75,9 @@ class SidebarAppMenuButton : public BrowserAppMenuButton {
 
   gfx::Size CalculatePreferredSize(
       const views::SizeBounds& available_size) const override {
-    if (!IsLabelPresentAndVisible()) {
+    // Not IsLabelPresentAndVisible(), which measures the button with this
+    // function and so would never return.
+    if (!label() || !label()->GetVisible() || label()->GetText().empty()) {
       const int size = GetLayoutConstant(
           LayoutConstant::kVerticalTabStripCollapseButtonSize);
       return gfx::Size(size, size);
