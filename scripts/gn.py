@@ -16,6 +16,7 @@ from _common import ENCODING
 
 from . import HELIUM_REPO, OUT_DIR, ROOT_DIR, SOURCE_TREE, remoteexec
 from .toolchain import run_build_process
+from rime.utils import rime_build_info
 
 # An instrumented build is only run to train a PGO profile.
 PGO_INSTRUMENT = bool(os.environ.get('HELIUM_PGO_INSTRUMENT'))
@@ -73,6 +74,7 @@ def args(arm, dev):
         gn_flags += f'winsparkle_ed_key="{winsparkle_ed_key}"\n'
         gn_flags += f'winsparkle_authenticode_org="{authenticode_org}"\n'
 
+    gn_flags += rime_build_info.gn_args(dev)
     return gn_flags
 
 

@@ -127,6 +127,23 @@ source_set("aside_icons") {
   ]
 }
 
+source_set("update_badge") {
+  sources = [
+    "update_badge.cc",
+    "update_badge.h",
+  ]
+  deps = [
+    "//base",
+    "//cc/paint",
+    "//chrome/browser/ui/rime:update_check",
+    "//skia",
+    "//ui/base",
+    "//ui/color",
+    "//ui/gfx",
+    "//ui/views",
+  ]
+}
+
 source_set("tab_row_icons") {
   sources = [
     "tab_row_icons.cc",

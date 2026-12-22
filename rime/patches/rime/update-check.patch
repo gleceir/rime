@@ -1,0 +1,121 @@
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -303,6 +303,8 @@
+ // Rime: Little Rime windows.
+ #define IDC_RIME_NEW_LITTLE_RIME 40750
+ #define IDC_RIME_OPEN_AS_TAB 40751
++// Rime: show what is new in Rime since this build.
++#define IDC_RIME_OPEN_UPDATE 40752
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -682,6 +682,7 @@
+     deps = [
+       "//chrome/browser/ui/rime:floating_url_bar",
+       "//chrome/browser/ui/rime:little_rime",
++      "//chrome/browser/ui/rime:update_check",
+       ":accelerator_table",
+       ":browser_actions",
+       ":browser_commands",
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -68,6 +68,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/rime/floating_url_bar.h"
+ #include "chrome/browser/ui/rime/little_rime.h"
++#include "chrome/browser/ui/rime/update_check.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+@@ -362,6 +363,8 @@
+       command_updater_(CreateCommandUpdater()),
+       scoped_unowned_user_data_(bwi->GetUnownedUserDataHost(), *this) {
+   browser_->tab_strip_model()->AddObserver(this);
++  // Rime: look for a newer Rime to build, in release builds.
++  rime::UpdateCheck::Get()->Start();
+   PrefService* local_state = g_browser_process->local_state();
+   if (local_state) {
+     local_pref_registrar_.Init(local_state);
+@@ -805,6 +808,10 @@
+     case IDC_RIME_OPEN_AS_TAB:
+       rime::OpenLittleRimeAsTab(browser_);
+       break;
++    // Rime: what is new since this build.
++    case IDC_RIME_OPEN_UPDATE:
++      rime::OpenUpdatePage(browser_);
++      break;
+     case IDC_CLOSE_WINDOW:
+       base::RecordAction(base::UserMetricsAction("CloseWindowByKey"));
+       CloseWindow(browser_);
+@@ -2186,6 +2193,7 @@
+   command_updater_->UpdateCommandEnabled(IDC_RIME_NEW_LITTLE_RIME, true);
+   command_updater_->UpdateCommandEnabled(IDC_RIME_OPEN_AS_TAB,
+                                          rime::IsLittleRime(browser_));
++  command_updater_->UpdateCommandEnabled(IDC_RIME_OPEN_UPDATE, true);
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   command_updater_->UpdateCommandEnabled(IDC_SCHEDULED_RESTART_DIALOG, true);
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+--- a/chrome/browser/ui/toolbar/BUILD.gn
++++ b/chrome/browser/ui/toolbar/BUILD.gn
+@@ -124,6 +124,8 @@
+       "//base",
+       "//base:debugging_buildflags",
+       "//base:i18n",
++      # Rime: "Update available for Rime".
++      "//chrome/browser/ui/rime:update_check",
+       "//build:branding_buildflags",
+       "//chrome/app:branded_strings",
+       "//chrome/app:command_ids",
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -24,6 +24,7 @@
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/ui/rime/update_check.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_utils.h"
+ #include "chrome/browser/defaults.h"
+@@ -1911,8 +1912,10 @@
+   // Build (and, by extension, Init) should only be called once.
+   CHECK_EQ(0u, GetItemCount(), base::NotFatalUntil::M162);
+ 
++  // Rime: a newer Rime to build, first.
++  const bool rime_update = rime::AddUpdateMenuItem(this);
+   if (AddGlobalErrorMenuItems() || AddDefaultBrowserMenuItems() ||
+-      AddUpgradeMenuItem()) {
++      AddUpgradeMenuItem() || rime_update) {
+     AddSeparator(ui::NORMAL_SEPARATOR);
+   }
+   int new_tab_string_id = IDS_NEW_TAB;
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -231,6 +231,7 @@
+ 
+   deps = [
+     "//chrome/browser/ui/views/rime:aside_icons",
++    "//chrome/browser/ui/views/rime:update_badge",
+     "//chrome/browser/ui/rime:little_rime",
+     ":toolbar",
+     "//base:i18n",
+--- a/chrome/browser/ui/views/toolbar/browser_app_menu_button.cc
++++ b/chrome/browser/ui/views/toolbar/browser_app_menu_button.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/app_menu/action_app_menu.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
++#include "chrome/browser/ui/views/rime/update_badge.h"
+ #include "chrome/browser/ui/views/toolbar/app_menu.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_button.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.h"
+@@ -68,6 +69,8 @@
+   label()->SetSkipSubpixelRenderingOpacityCheck(true);
+   label()->layer()->SetFillsBoundsOpaquely(false);
+   label()->SetSubpixelRenderingEnabled(false);
++  // Rime: a dot while a newer Rime is ready to build.
++  rime::InstallUpdateBadge(this);
+ }
+ 
+ BrowserAppMenuButton::~BrowserAppMenuButton() = default;

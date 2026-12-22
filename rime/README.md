@@ -54,8 +54,18 @@ which extracts just the files the patches touch from the Chromium tarball and ap
 series in build order. If all of it applies, the merge goes straight to `main`. If the merge
 conflicts or a Rime patch no longer applies, it opens a pull request with the failing patch instead.
 
-Builds still need the Windows build workflow or a local `python build.py`. Helium's own updater
-is only built in when its signing key is set, so Rime builds never update themselves to Helium.
+Rime has no public releases: build it yourself with `python build.py`, which makes an installer.
+
+Helium's own updater is only built in when its signing key is set, so Rime builds never update
+themselves to Helium. Instead, a `python build.py` build records the GitHub repository it was built
+from (the `origin` remote) and the time of its commit
+([`rime/utils/rime_build_info.py`](utils/rime_build_info.py) puts both in `args.gn`). A minute
+after startup and every six hours, it asks GitHub whether that repository has newer commits, such
+as a merge of a new Helium version. When it does, the app menu button gets a teal dot and the menu
+starts with *Update available for Rime*, which opens the list of commits; pull them and build
+again. The request carries only the repository's name and the commit time, both public, and no
+cookies. It follows the *Allow automatic browser updates* switch in Rime services settings. Dev
+builds (`build.py --dev`) and checkouts that aren't on GitHub never check.
 
 ### Changing Rime's patches
 

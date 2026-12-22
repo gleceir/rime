@@ -1,6 +1,55 @@
 # You can use, redistribute, and/or modify this source code under
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
 
+import("//build/buildflag_header.gni")
+
+declare_args() {
+  # The time of the commit a release build was built from, in seconds since
+  # 1970, from rime/utils/rime_build_info.py. 0 in dev builds, which then
+  # never check for updates.
+  rime_build_commit_time = 0
+
+  # The GitHub repository a release build was built from, such as
+  # "owner/rime", whose newer commits the update check looks for.
+  rime_build_repo = ""
+}
+
+buildflag_header("rime_build_info_buildflags") {
+  header = "rime_build_info_buildflags.h"
+  flags = [
+    "RIME_BUILD_COMMIT_TIME=$rime_build_commit_time",
+    "RIME_BUILD_REPO=\"$rime_build_repo\"",
+  ]
+}
+
+source_set("update_check") {
+  sources = [
+    "update_check.cc",
+    "update_check.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+  deps = [
+    ":rime_build_info_buildflags",
+    "//chrome/app:command_ids",
+    "//chrome/app:generated_resources",
+    "//chrome/app:branded_strings",
+    "//chrome/app/vector_icons",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//components/helium_services",
+    "//net",
+    "//net/traffic_annotation",
+    "//services/network/public/cpp",
+    "//ui/base",
+    "//ui/color",
+    "//ui/menus",
+  ]
+}
+
 source_set("floating_url_bar") {
   sources = [
     "floating_url_bar.cc",
