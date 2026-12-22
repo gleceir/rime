@@ -56,7 +56,7 @@ QUADRATIC_TO, 6.75f, 15.703f, 6.75f, 15.5f,
 CLOSE)
 VECTOR_ICON_TEMPLATE_CC(kForwardRepList, kForwardIcon, {kForwardPath})
 
-// Refresh, drawn to match Aside's, which is not a Fluent glyph.
+// Refresh, drawn by hand: it is not a Fluent glyph.
 VECTOR_ICON_REP_TEMPLATE(kReloadPath, CANVAS_DIMENSIONS, 20,
 FILL_RULE_NONZERO,
 STROKE, 1.4f,
@@ -613,5 +613,34 @@ QUADRATIC_TO, 13, 9.188f, 12.879f, 9.344f,
 QUADRATIC_TO, 12.758f, 9.5f, 12.555f, 9.5f,
 CLOSE)
 VECTOR_ICON_TEMPLATE_CC(kLinkRepList, kLinkIcon, {kLinkPath})
+
+// Bookmark, drawn by hand: it is not a Fluent glyph.
+VECTOR_ICON_REP_TEMPLATE(kBookmarkPath, CANVAS_DIMENSIONS, 18,
+FILL_RULE_NONZERO,
+STROKE, 1.f,
+MOVE_TO, 6.f, 2.5f,
+LINE_TO, 12.f, 2.5f,
+ARC_TO, 1.5f, 1.5f, 0, 0, 1, 13.5f, 4.f,
+LINE_TO, 13.5f, 15.f,
+LINE_TO, 9.f, 11.6f,
+LINE_TO, 4.5f, 15.f,
+LINE_TO, 4.5f, 4.f,
+ARC_TO, 1.5f, 1.5f, 0, 0, 1, 6.f, 2.5f,
+CLOSE)
+VECTOR_ICON_TEMPLATE_CC(kBookmarkRepList, kBookmarkIcon, {kBookmarkPath})
+
+// BookmarkFill, drawn by hand: it is not a Fluent glyph.
+VECTOR_ICON_REP_TEMPLATE(kBookmarkFilledPath, CANVAS_DIMENSIONS, 18,
+FILL_RULE_NONZERO,
+MOVE_TO, 6.f, 2.f,
+LINE_TO, 12.f, 2.f,
+ARC_TO, 2.f, 2.f, 0, 0, 1, 14.f, 4.f,
+LINE_TO, 14.f, 16.f,
+LINE_TO, 9.f, 12.2f,
+LINE_TO, 4.f, 16.f,
+LINE_TO, 4.f, 4.f,
+ARC_TO, 2.f, 2.f, 0, 0, 1, 6.f, 2.f,
+CLOSE)
+VECTOR_ICON_TEMPLATE_CC(kBookmarkFilledRepList, kBookmarkFilledIcon, {kBookmarkFilledPath})
 
 }  // namespace rime

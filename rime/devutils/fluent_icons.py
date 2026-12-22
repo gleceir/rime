@@ -50,6 +50,10 @@ ICONS = [
     ("kStarIcon", 0xE734, 16, 18, False, "FavoriteStar"),
     ("kStarFilledIcon", 0xE735, 16, 18, False, "FavoriteStarFill"),
     ("kLinkIcon", 0xE71B, 16, 18, False, "Link"),
+    # Segoe Fluent Icons has no bookmark ribbon: these are drawn in
+    # CUSTOM_ICONS, and the codepoint is unused.
+    ("kBookmarkIcon", 0xE734, 16, 18, True, "Bookmark"),
+    ("kBookmarkFilledIcon", 0xE735, 16, 18, True, "BookmarkFill"),
 ]
 
 # Flags for ICON_FILES.
@@ -448,10 +452,36 @@ ICON_FILES = [
 ]
 
 
-# Icons drawn by hand, for Aside icons that are not Fluent glyphs: Aside's
-# refresh is a thin open circle with a solid arrowhead, matched to its pixels
-# at 100% display scale. Commands for a 20 DIP canvas.
+# Icons drawn by hand, where no Fluent glyph fits: Aside's refresh, a thin
+# open circle with a solid arrowhead matched to its pixels at 100% display
+# scale (20 DIP canvas), and the bookmark ribbon (18 DIP canvas).
 CUSTOM_ICONS = {
+    # A ribbon with a notch at the bottom, in the Fluent glyphs' 1 DIP line,
+    # on half pixels so the line stays sharp.
+    "kBookmarkIcon": [
+        "STROKE, 1.f",
+        "MOVE_TO, 6.f, 2.5f",
+        "LINE_TO, 12.f, 2.5f",
+        "ARC_TO, 1.5f, 1.5f, 0, 0, 1, 13.5f, 4.f",
+        "LINE_TO, 13.5f, 15.f",
+        "LINE_TO, 9.f, 11.6f",
+        "LINE_TO, 4.5f, 15.f",
+        "LINE_TO, 4.5f, 4.f",
+        "ARC_TO, 1.5f, 1.5f, 0, 0, 1, 6.f, 2.5f",
+        "CLOSE",
+    ],
+    # The same ribbon, filled to its outline's outer edge.
+    "kBookmarkFilledIcon": [
+        "MOVE_TO, 6.f, 2.f",
+        "LINE_TO, 12.f, 2.f",
+        "ARC_TO, 2.f, 2.f, 0, 0, 1, 14.f, 4.f",
+        "LINE_TO, 14.f, 16.f",
+        "LINE_TO, 9.f, 12.2f",
+        "LINE_TO, 4.f, 16.f",
+        "LINE_TO, 4.f, 4.f",
+        "ARC_TO, 2.f, 2.f, 0, 0, 1, 6.f, 2.f",
+        "CLOSE",
+    ],
     "kReloadIcon": [
         # The circle, open at the top right. Its round cap reaches past
         # where it starts.
@@ -561,7 +591,7 @@ def write_cc(font):
     base = name[1:-4]
     if name in CUSTOM_ICONS:
       commands = CUSTOM_ICONS[name]
-      out.append("\n// %s, drawn to match Aside's, which is not a Fluent glyph."
+      out.append("\n// %s, drawn by hand: it is not a Fluent glyph."
                  % label)
     else:
       commands = draw_glyph(glyph_set, cmap[codepoint], upem, size, canvas,

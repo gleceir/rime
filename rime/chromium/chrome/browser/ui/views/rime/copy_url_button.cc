@@ -32,10 +32,10 @@ CopyUrlButton::CopyUrlButton(PressedCallback callback)
 
 CopyUrlButton::~CopyUrlButton() = default;
 
-void CopyUrlButton::Update(const GURL& url, bool editing) {
+void CopyUrlButton::Update(const GURL& url, bool editing, bool hovered) {
   const bool copyable =
       url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIsFile());
-  SetVisible(copyable && !editing);
+  SetVisible(copyable && !editing && hovered);
 }
 
 void CopyUrlButton::OnThemeChanged() {

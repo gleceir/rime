@@ -28,6 +28,8 @@ extern const gfx::VectorIcon kExtensionsIcon;
 extern const gfx::VectorIcon kStarIcon;
 extern const gfx::VectorIcon kStarFilledIcon;
 extern const gfx::VectorIcon kLinkIcon;
+extern const gfx::VectorIcon kBookmarkIcon;
+extern const gfx::VectorIcon kBookmarkFilledIcon;
 
 }  // namespace rime
 
