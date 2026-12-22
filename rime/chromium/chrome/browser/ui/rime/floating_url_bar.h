@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_UI_RIME_FLOATING_URL_BAR_H_
 #define CHROME_BROWSER_UI_RIME_FLOATING_URL_BAR_H_
 
+#include "base/callback_list.h"
+#include "base/functional/callback_forward.h"
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
 
 class BrowserWindowInterface;
@@ -52,11 +54,18 @@ class FloatingUrlBar {
   // Whether the bar was opened for a new tab, so accepting it opens one.
   virtual bool IsOpeningNewTab() const = 0;
 
+  // Runs `callback` whenever the bar opens or closes.
+  base::CallbackListSubscription AddStateChangedCallback(
+      base::RepeatingClosure callback);
+
  protected:
   explicit FloatingUrlBar(BrowserWindowInterface* browser);
   virtual ~FloatingUrlBar();
 
+  void NotifyStateChanged();
+
  private:
+  base::RepeatingClosureList state_changed_callbacks_;
   ui::ScopedUnownedUserData<FloatingUrlBar> scoped_unowned_user_data_;
 };
 

@@ -44,6 +44,24 @@ void EnsurePageColorMixerRegistered();
 // The text and icon color the toolbar uses on `background`.
 SkColor GetPageColorForeground(SkColor background);
 
+// On the new tab page the panel holding the toolbar and the page has no color
+// of its own: it shows the window material, a step darker than the window
+// around it. The window keeps a page color then too, an opaque stand-in for
+// the darkened material, so the toolbar's text and icons, and the colors
+// Chrome derives from the toolbar, suit it.
+
+// Whether `widget`'s window shows the new tab page that way.
+bool IsGlassPage(const views::Widget* widget);
+
+// Returns true if it changed. The caller then has to paint the panel again.
+bool SetGlassPage(views::Widget* widget, bool glass);
+
+// What the panel paints over the window material, on a dark or light window.
+SkColor GetGlassPageTint(bool dark);
+
+// The opaque stand-in for the material under that tint.
+SkColor GetGlassPageColor(bool dark);
+
 }  // namespace rime
 
 #endif  // CHROME_BROWSER_UI_VIEWS_RIME_PAGE_COLOR_H_

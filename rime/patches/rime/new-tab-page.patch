@@ -1,0 +1,296 @@
+--- a/chrome/browser/resources/new_tab_page/app.css
++++ b/chrome/browser/resources/new_tab_page/app.css
+@@ -40,6 +40,18 @@
+    * AndroidFontLookupImpl downloads them from GMSCore. */
+   font-family: 'Google Sans Text', 'Google Sans', Arial, sans-serif;
+ </if>
++
++  /* Rime: colors for the new tab page; see the end of this file. */
++  --rime-ntp-logo-top: #8ccbe0;
++  --rime-ntp-logo-bottom: #2a84a4;
++  --rime-ntp-box: rgb(255 255 255 / 0.55);
++  --rime-ntp-box-hovered: rgb(255 255 255 / 0.7);
++  --rime-ntp-box-open: rgb(255 255 255 / 0.8);
++  --rime-ntp-box-border: rgb(0 0 0 / 0.07);
++  --rime-ntp-text: rgb(0 0 0 / 0.88);
++  --rime-ntp-text-dimmed: rgb(0 0 0 / 0.5);
++  --rime-ntp-row-hovered: rgb(0 0 0 / 0.04);
++  --rime-ntp-row-selected: rgb(0 0 0 / 0.07);
+ }
+ 
+ /**
+@@ -184,7 +196,7 @@
+ #searchboxContainer {
+   --cr-focus-outline-color: var(--color-searchbox-results-icon-focused-outline);
+   display: inherit;
+-  margin-bottom: 16px;
++  margin-bottom: 0; /* Rime: nothing below it. */
+   position: relative;
+   z-index: 2;
+ }
+@@ -205,6 +217,22 @@
+ }
+ 
+ ntp-searchbox {
++  /* Rime: a translucent box; see the end of this file. */
++  --color-searchbox-background: var(--rime-ntp-box);
++  --color-searchbox-background-hovered: var(--rime-ntp-box-hovered);
++  --color-searchbox-foreground: var(--rime-ntp-text);
++  --color-searchbox-placeholder: var(--rime-ntp-text-dimmed);
++  --color-searchbox-search-icon-background: var(--rime-ntp-text-dimmed);
++  --color-searchbox-results-background-hovered: var(--rime-ntp-row-hovered);
++  --color-searchbox-results-background-selected: var(--rime-ntp-row-selected);
++  --color-searchbox-results-foreground: var(--rime-ntp-text);
++  --color-searchbox-results-foreground-dimmed: var(--rime-ntp-text-dimmed);
++  --color-searchbox-shadow: transparent;
++  --cr-searchbox-border: 1px solid var(--rime-ntp-box-border);
++  --cr-searchbox-border-radius: 12px;
++  --cr-searchbox-height: 48px;
++  --cr-searchbox-shadow: none;
++  --cr-searchbox-width: min(560px, calc(100vw - 64px));
+   visibility: hidden;
+ }
+ 
+@@ -604,8 +632,57 @@
+   padding-top: var(--ntp-one-google-bar-height);
+   position: relative;
+   z-index: 1;
++
++  /* Rime: the mark and box sit a little above the middle. */
++  /* The mark and box sit a little above the middle. */
++  padding-bottom: 8vh;
+ }
+ 
++/* Rime: transparent, like the page; see new_tab_page.html. */
+ :host(:not([show-background-image_])) #rhsContent {
+-  background-color: var(--color-new-tab-page-background);
++  background-color: transparent;
++}
++
++/* Rime: the frost mark over a search box, on the darkened window material.
++ * Translucent fills, so the material shows through the box as well. */
++
++@media (prefers-color-scheme: dark) {
++  :host {
++    --rime-ntp-logo-top: #eaf7fc;
++    --rime-ntp-logo-bottom: #8ec9dd;
++    --rime-ntp-box: rgb(255 255 255 / 0.06);
++    --rime-ntp-box-hovered: rgb(255 255 255 / 0.09);
++    --rime-ntp-box-open: rgb(255 255 255 / 0.09);
++    --rime-ntp-box-border: rgb(255 255 255 / 0.08);
++    --rime-ntp-text: rgb(255 255 255 / 0.92);
++    --rime-ntp-text-dimmed: rgb(255 255 255 / 0.45);
++    --rime-ntp-row-hovered: rgb(255 255 255 / 0.05);
++    --rime-ntp-row-selected: rgb(255 255 255 / 0.09);
++  }
++}
++
++#rimeLogo {
++  flex-shrink: 0;
++  height: 56px;
++  margin-bottom: 28px;
++  opacity: 0.95;
++  position: static;
++  width: 56px;
++}
++
++#rimeLogo .top {
++  stop-color: var(--rime-ntp-logo-top);
++}
++
++#rimeLogo .bottom {
++  stop-color: var(--rime-ntp-logo-bottom);
++}
++
++ntp-searchbox:hover:not([dropdown-is-visible]) {
++  --color-searchbox-background: var(--rime-ntp-box-hovered);
++}
++
++/* The suggestions open inside the box, which grows down over the page. */
++ntp-searchbox[dropdown-is-visible] {
++  --color-searchbox-background: var(--rime-ntp-box-open);
+ }
+--- a/chrome/browser/resources/new_tab_page/app.html
++++ b/chrome/browser/resources/new_tab_page/app.html
+@@ -5,40 +5,31 @@
+       <slot name="backgroundImage"></slot>
+     </div>
+     <div id="rhsContent" @scroll="${this.onRhsContentScroll_}">
+-      ${this.lazyRender_ ? html`
+-        ${this.shortcutsEnabled_ ? html`
+-          <cr-most-visited id="mostVisited" .theme="${this.theme_?.mostVisited || null}"
+-              single-row reflow-on-overflow
+-              ?expandable-tiles-enabled="${this.ntpNextFeaturesEnabled_}"
+-              max-tiles-in-collapsed-state="${this.maxTilesInCollapsedState_}"
+-              max-shortcuts-in-expanded-state="${this.maxShortcutsInExpandedState_}"
+-              max-most-visited-tiles-in-expanded-state="${this.maxMostVisitedTilesInExpandedState_}"
+-              max-enterprise-shortcuts="${this.maxEnterpriseShortcuts_}"
+-              ?shortcuts-reorder-enabled="${this.shortcutsReorderEnabled_}"
+-              .containerWidth="${this.rhsWidth_}">
+-          </cr-most-visited>
+-        ` : ''}
+-      ${!this.isFooterVisible_ ? html`
+-          ${this.showCustomizeButton_ ? html`
+-            <ntp-customize-buttons id="customizeButtons"
+-                ?modules-shown-to-user="${this.modulesShownToUser}"
+-                ?show-background-image="${this.showBackgroundImage_}"
+-                ?show-customize="${this.showCustomize_}"
+-                ?show-customize-chrome-text="${this.showCustomizeChromeText_}"
+-                ?show-wallpaper-search="${this.showWallpaperSearch_}"
+-                ?show-wallpaper-search-button="${this.showWallpaperSearchButton_}"
+-                ?wallpaper-search-button-animation-enabled="${this.wallpaperSearchButtonAnimationEnabled_}"
+-                @customize-click="${this.onCustomizeClick_}"
+-                @wallpaper-search-click="${this.onWallpaperSearchClick_}" show-shadow>
+-            </ntp-customize-buttons>
+-          ` : ''}
+-        ` : ''}
+-        ${this.showThemeAttribution_() ? html`
+-          <div id="themeAttribution">
+-            <div>$i18n{themeCreatedBy}</div>
+-            <img src="${this.theme_!.backgroundImage!.attributionUrl!}">
+-          </div>
+-        ` : ''}
++      <!-- Rime: the frost mark from resources/branding/logo-frost.svg, over
++           a search box and nothing else. -->
++      <svg id="rimeLogo" viewBox="0 0 100 100" aria-hidden="true">
++        <defs>
++          <linearGradient id="rimeLogoGradient" x1="0" y1="0" x2="0" y2="1">
++            <stop class="top" offset="0"></stop>
++            <stop class="bottom" offset="1"></stop>
++          </linearGradient>
++        </defs>
++        <path fill="url(#rimeLogoGradient)" d="M62.58 86.98L53.62 98.25A4.62 4.62 0 0 1 46.38 98.25L37.42 86.98A4.62 4.62 0 0 1 36.42 84.1L36.42 15.9A4.62 4.62 0 0 1 37.42 13.02L46.38 1.75A4.62 4.62 0 0 1 53.62 1.75L62.58 13.02A4.62 4.62 0 0 1 63.58 15.9L63.58 84.1A4.62 4.62 0 0 1 62.58 86.98ZM88.32 57.6L93.6 70.99A4.62 4.62 0 0 1 89.97 77.26L75.74 79.39A4.62 4.62 0 0 1 72.75 78.82L13.67 44.71A4.62 4.62 0 0 1 11.68 42.4L6.4 29.01A4.62 4.62 0 0 1 10.03 22.74L24.26 20.61A4.62 4.62 0 0 1 27.25 21.18L86.33 55.29A4.62 4.62 0 0 1 88.32 57.6ZM75.74 20.61L89.97 22.74A4.62 4.62 0 0 1 93.6 29.01L88.32 42.4A4.62 4.62 0 0 1 86.33 44.71L27.25 78.82A4.62 4.62 0 0 1 24.26 79.39L10.03 77.26A4.62 4.62 0 0 1 6.4 70.99L11.68 57.6A4.62 4.62 0 0 1 13.67 55.29L72.75 21.18A4.62 4.62 0 0 1 75.74 20.61Z"></path>
++      </svg>
++      <div id="searchboxContainer">
++        <ntp-searchbox id="searchbox" ?is-dark="${this.isThemeDark_()}"
++            placeholder-text="$i18n{searchBoxPlaceholder}"
++            ?color-source-is-baseline="${this.colorSourceIsBaseline}"
++            ?can-show-secondary-side="${this.realboxCanShowSecondarySide}"
++            ?shown="${this.realboxShown_}"
++            ?inert="${!this.realboxShown_}">
++        </ntp-searchbox>
++      </div>
++      ${this.lazyRender_ && this.showThemeAttribution_() ? html`
++        <div id="themeAttribution">
++          <div>$i18n{themeCreatedBy}</div>
++          <img src="${this.theme_!.backgroundImage!.attributionUrl!}">
++        </div>
+       ` : ''}
+       <div id="contentBottomSpacer"></div>
+     </div>
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ import '/strings.m.js';
++import './ntp_searchbox.js';
+ 
+ import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_listener/colors_css_updater.js';
+ import {GlifAnimationState, VoiceSearchAction as ComposeVoiceSearchAction} from 'chrome://resources/cr_components/composebox/common.js';
+@@ -1262,7 +1263,7 @@
+ 
+   private onThemeChange_() {
+     if (this.theme_) {
+-      this.backgroundManager_.setBackgroundColor(this.theme_.backgroundColor);
++      // Rime: the page stays transparent; see new_tab_page.html.
+       this.style.setProperty(
+           '--color-new-tab-page-attribution-foreground',
+           this.rgbaOrInherit_(this.theme_.textColor));
+--- a/chrome/browser/resources/new_tab_page/new_tab_page.html
++++ b/chrome/browser/resources/new_tab_page/new_tab_page.html
+@@ -4,8 +4,10 @@
+     <meta charset="utf-8">
+     <title>$i18n{title}</title>
+     <style>
++      /* Rime: the page has no background of its own. Behind it is the
++       * window material, darkened, or the browser's page color. */
+       body {
+-        background: $i18n{backgroundColor};
++        background: transparent;
+         margin: 0;
+       }
+ 
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -1018,6 +1018,7 @@
+     "//ui/gfx/geometry",
+     "//ui/views",
+     "//ui/views/controls/webview",
++    "//components/vector_icons",
+   ]
+   if (use_aura) {
+     deps += [
+@@ -3102,6 +3103,7 @@
+     ":vertical_tab_strip_region_view",
+     "//base",
+     "//build:buildflag_header_h",
++    "//chrome/browser/ui/views/rime:page_color",
+     "//chrome/browser/ui:layout_constants",
+     "//chrome/browser/ui:ui_features",
+     "//chrome/browser/ui/browser_window",
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -48,6 +48,7 @@
+ #include "chrome/browser/ui/views/helium/frame_corner_radius.h"
+ #include "chrome/browser/ui/views/infobars/infobar_container_view.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
++#include "chrome/browser/ui/views/rime/page_color.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_animation_content_view.h"
+@@ -1991,6 +1992,12 @@
+        !is_fullscreen(layout_data_->window_state)) ||
+       layout_data_->horizontal_layout.rime_horizontal_card;
+   background->SetPaintWithNativeFrameMaterials(rime_page_panel);
++  // Rime: on the new tab page the panel shows the window material, which the
++  // page panel border darkens; the toolbar adds nothing over it.
++  if (rime_page_panel &&
++      rime::IsGlassPage(views().browser_view->GetWidget())) {
++    background->SetVisible(false);
++  }
+   CustomCornersBackground::Corners corners;
+   if (rime_page_panel) {
+     CustomCornersBackground::Corner panel_corner;
+--- a/chrome/browser/ui/webui/new_tab_page/core/ntp_load_time_data.cc
++++ b/chrome/browser/ui/webui/new_tab_page/core/ntp_load_time_data.cc
+@@ -50,6 +50,7 @@
+ #include "components/omnibox/common/omnibox_features.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/search/ntp_features.h"
++#include "components/search_engines/template_url.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "components/strings/grit/components_strings.h"
+ #include "components/themes/ntp_background_data.h"
+@@ -653,8 +654,17 @@
+     }
+ 
+   } else {
++    // Rime: the address bar's own hint, which names the default search
++    // engine rather than Google.
++    const TemplateURL* const default_provider =
++        TemplateURLServiceFactory::GetForProfile(profile)
++            ->GetDefaultSearchProvider();
+     dict.Set("searchBoxPlaceholder",
+-             l10n_util::GetStringUTF8(IDS_GOOGLE_SEARCH_BOX_EMPTY_HINT_MD));
++             default_provider
++                 ? l10n_util::GetStringFUTF16(IDS_OMNIBOX_PLACEHOLDER_TEXT,
++                                              default_provider->short_name())
++                 : l10n_util::GetStringUTF16(
++                       IDS_GOOGLE_SEARCH_BOX_EMPTY_HINT_MD));
+   }
+ 
+   dict.Set("keepMenuOpenOnTabSelectForRealbox",
+@@ -772,9 +782,9 @@
+ 
+   dict.Merge(MostVisitedHandler::GetWebUIDataSourceDict());
+   dict.Merge(SearchboxHandler::GetWebUIDataSourceDict(
+-      profile, {.enable_voice_search = true,
+-                .enable_lens_search = profile->GetPrefs()->GetBoolean(
+-                    prefs::kLensDesktopNTPSearchEnabled),
++      // Rime: the search box searches; it has no voice or Lens buttons.
++      profile, {.enable_voice_search = false,
++                .enable_lens_search = false,
+                 .session_allows_drag_and_drop = session_allows_drag_and_drop}));
+ 
+ // TODO(b/502297163): Implement for Android.

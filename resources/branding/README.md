@@ -13,6 +13,7 @@ The Rime mark is a six-armed ice crystal with crystal-cut tips and softly rounde
 | `app-icon-1024.png`, `app-icon-teal-1024.png` | 1024 px renders of the two icons, transparent outside the square. |
 | `logo.svg` | The mark alone in brand teal `#2A84A4`, flat, transparent background. |
 | `logo-white.svg`, `logo-dark.svg` | The mark alone in white and in near-black `#0B1F2A`, for dark and light backgrounds. |
+| `logo-frost.svg` | The mark in a frosted ice gradient (`#EAF7FC` to `#8EC9DD`), for dark glass. The new tab page uses it, and a deeper version (`#8CCBE0` to `#2A84A4`) on light windows. |
 
 Brand color: `#2A84A4`. All SVGs use a 1024 × 1024 viewBox and plain paths, so they scale cleanly.
 

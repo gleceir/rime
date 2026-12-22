@@ -7,6 +7,7 @@
 
 #include "base/functional/bind.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "ui/base/class_properties.h"
 #include "ui/base/class_property.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_mixer.h"
@@ -36,6 +37,16 @@ namespace rime {
 namespace {
 
 DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(PageColor, kPageColorKey)
+DEFINE_UI_CLASS_PROPERTY_KEY(bool, kGlassPageKey, false)
+
+// Black over the window material: a little more than a fifth on a dark
+// window, a touch on a light one.
+constexpr SkColor kGlassPageDarkTint = SkColorSetARGB(0x38, 0x00, 0x00, 0x00);
+constexpr SkColor kGlassPageLightTint = SkColorSetARGB(0x0F, 0x00, 0x00, 0x00);
+// Roughly what those give over Rime's acrylic, which is about #252525 dark
+// and #EEEEEE light.
+constexpr SkColor kGlassPageDarkColor = SkColorSetRGB(0x1D, 0x1D, 0x1F);
+constexpr SkColor kGlassPageLightColor = SkColorSetRGB(0xE0, 0xE0, 0xE2);
 
 // Neutral grey, so hover and press feedback shows on both the page color and
 // the window material beside it, which share these colors.
@@ -264,6 +275,30 @@ void EnsurePageColorMixerRegistered() {
 SkColor GetPageColorForeground(SkColor background) {
   return color_utils::IsDark(background) ? SkColorSetRGB(0xE8, 0xEA, 0xED)
                                          : SkColorSetRGB(0x1F, 0x1F, 0x1F);
+}
+
+bool IsGlassPage(const views::Widget* widget) {
+  const views::Widget* const top =
+      widget ? widget->GetTopLevelWidget() : nullptr;
+  const views::View* const root = top ? top->GetRootView() : nullptr;
+  return root && root->GetProperty(kGlassPageKey);
+}
+
+bool SetGlassPage(views::Widget* widget, bool glass) {
+  views::View* const root = widget ? widget->GetRootView() : nullptr;
+  if (!root || IsGlassPage(widget) == glass) {
+    return false;
+  }
+  root->SetProperty(kGlassPageKey, glass);
+  return true;
+}
+
+SkColor GetGlassPageTint(bool dark) {
+  return dark ? kGlassPageDarkTint : kGlassPageLightTint;
+}
+
+SkColor GetGlassPageColor(bool dark) {
+  return dark ? kGlassPageDarkColor : kGlassPageLightColor;
 }
 
 }  // namespace rime

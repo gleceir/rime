@@ -31,6 +31,15 @@ FloatingUrlBar::FloatingUrlBar(BrowserWindowInterface* browser)
 
 FloatingUrlBar::~FloatingUrlBar() = default;
 
+base::CallbackListSubscription FloatingUrlBar::AddStateChangedCallback(
+    base::RepeatingClosure callback) {
+  return state_changed_callbacks_.Add(std::move(callback));
+}
+
+void FloatingUrlBar::NotifyStateChanged() {
+  state_changed_callbacks_.Notify();
+}
+
 // static
 FloatingUrlBar* FloatingUrlBar::From(BrowserWindowInterface* browser) {
   return browser ? Get(browser->GetUnownedUserDataHost()) : nullptr;

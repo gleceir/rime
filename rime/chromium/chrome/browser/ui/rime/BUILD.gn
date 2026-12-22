@@ -6,7 +6,10 @@ source_set("floating_url_bar") {
     "floating_url_bar.cc",
     "floating_url_bar.h",
   ]
-  public_deps = [ "//ui/base/unowned_user_data" ]
+  public_deps = [
+    "//base",
+    "//ui/base/unowned_user_data",
+  ]
   deps = [
     "//chrome/browser/ui/browser_window",
     "//components/prefs",

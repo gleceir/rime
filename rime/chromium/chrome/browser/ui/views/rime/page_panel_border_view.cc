@@ -9,6 +9,7 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/helium/zen_mode_state.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
+#include "chrome/browser/ui/views/rime/page_color.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkRRect.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -96,15 +97,18 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
   flags.setStyle(cc::PaintFlags::kFill_Style);
 
   // The panel's own color underneath it, so the divider and the gaps in split
-  // view read against the toolbar rather than the window material.
-  flags.setColor(panel_color);
+  // view read against the toolbar rather than the window material. The new
+  // tab page darkens the material instead and has no divider.
+  const bool glass = IsGlassPage(GetWidget());
+  flags.setColor(glass ? GetGlassPageTint(color_utils::IsDark(panel_color))
+                       : panel_color);
   canvas->sk_canvas()->drawRRect(inner_rrect, flags);
 
   // The outline: the ring between the two rounded rects.
   flags.setColor(border_color);
   canvas->sk_canvas()->drawDRRect(outer_rrect, inner_rrect, flags);
 
-  if (!divider_bounds_.IsEmpty()) {
+  if (!glass && !divider_bounds_.IsEmpty()) {
     // A faint line of the toolbar's own contrast color, so it shows on a
     // toolbar in the page's color too. About half the outline's strength, as
     // in Aside.

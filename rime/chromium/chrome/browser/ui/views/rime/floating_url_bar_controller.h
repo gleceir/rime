@@ -46,6 +46,9 @@ class FloatingUrlBarController : public FloatingUrlBar,
   // focus to the page.
   void Close(bool focus_page);
 
+  // Places the floating card over the page.
+  void UpdateBounds();
+
   // FloatingUrlBar:
   bool ShowForNewTab() override;
   bool ShowForFocus() override;
@@ -75,7 +78,6 @@ class FloatingUrlBarController : public FloatingUrlBar,
 
   // Moves the location bar into the floating card.
   void Float(Reason reason);
-  void UpdateBounds();
   void FloatFocusedLocationBar();
   void CloseIfFocusLeft();
 
@@ -89,6 +91,9 @@ class FloatingUrlBarController : public FloatingUrlBar,
   std::u16string new_tab_draft_;
   // Set while the location bar is moving, when focus changes are our own.
   bool moving_ = false;
+  // Set once the window is going away, when nothing else needs to hear that
+  // the bar closed.
+  bool destroying_ = false;
   raw_ptr<views::FocusManager> focus_manager_ = nullptr;
 
   base::ScopedObservation<views::View, views::ViewObserver>
