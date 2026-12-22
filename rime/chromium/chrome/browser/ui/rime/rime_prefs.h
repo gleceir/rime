@@ -10,8 +10,22 @@ namespace rime::prefs {
 // On by default.
 inline constexpr char kLittleRimeEnabled[] = "rime.little_rime_enabled";
 
-// Whether shift-clicking a link opens it in Peek. On by default.
+// Whether links can open in Peek, a preview over the current page: links
+// clicked with kPeekTrigger's modifier, and links to other sites clicked in a
+// pinned tab. On by default.
 inline constexpr char kPeekEnabled[] = "rime.peek_enabled";
+
+// Which modifier opens a clicked link in Peek, a PeekTrigger. As in Zen's
+// Glance, Alt by default.
+inline constexpr char kPeekTrigger[] = "rime.peek_trigger";
+
+// Values of kPeekTrigger. Stored in prefs: don't renumber.
+enum class PeekTrigger {
+  kAlt = 0,
+  kCtrl = 1,
+  kShift = 2,
+  kMaxValue = kShift,
+};
 
 }  // namespace rime::prefs
 

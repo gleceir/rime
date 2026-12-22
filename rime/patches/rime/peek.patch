@@ -137,3 +137,58 @@
    mutable base::WeakPtrFactory<BrowserView> weak_ptr_factory_{this};
  };
  
+--- a/content/renderer/render_frame_impl.cc
++++ b/content/renderer/render_frame_impl.cc
+@@ -5856,6 +5856,16 @@
+   // that will end up in a different tab/window, and BeginNavigation handles
+   // everything else.
+   if (info->navigation_policy == blink::kWebNavigationPolicyDownload) {
++    // Rime: an alt-clicked link goes to the browser like other link clicks,
++    // as a kSaveToDisk OpenURL, so that Peek can open it. The browser
++    // downloads it when Peek doesn't.
++    if (info->navigation_type == blink::kWebNavigationTypeLinkClicked &&
++        info->has_transient_user_activation &&
++        GURL(info->url_request.Url()).SchemeIsHTTPOrHTTPS() &&
++        !IsHttpPost(info->url_request) && !info->blob_url_token) {
++      OpenURL(std::move(info));
++      return;
++    }
+     mojo::PendingRemote<blink::mojom::BlobURLToken> blob_url_token =
+         CloneBlobURLToken(info->blob_url_token);
+ 
+--- a/third_party/blink/renderer/core/html/html_anchor_element.cc
++++ b/third_party/blink/renderer/core/html/html_anchor_element.cc
+@@ -551,7 +551,9 @@
+       std::move(request), navigation_policy, event.isTrusted(),
+       event.PlatformTimeStamp(), std::move(completed_url));
+ 
+-  if (navigation_policy == kNavigationPolicyDownload) {
++  // Rime: an alt-click on a web link opens Peek, so it goes right away.
++  if (navigation_policy == kNavigationPolicyDownload &&
++      !completed_url.ProtocolIsInHttpFamily()) {
+     // We distinguish single/double click with some modifiers.
+     // See the comment of `EventHandler.delayed_navigation_task_handle_`.
+     auto task_handle = PostDelayedCancellableTask(
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.ts
+@@ -147,6 +147,7 @@
+       showHomeButtonPref_: {type: Object},
+       adaptiveDarkModeEnabledPref_: {type: Object},
+       adaptiveDarkModeWhenOptions_: {type: Array},
++      peekTriggerOptions_: {type: Array},
+       sidePanelAlignmentOverridesPref_: {type: Object},
+       sidePanelIsRightAlignedPref_: {type: Object},
+       themeIdPref_: {type: Object},
+@@ -214,6 +215,12 @@
+   // Rime: adaptive dark mode.
+   protected accessor adaptiveDarkModeEnabledPref_: PrefObject<boolean>|
+       undefined = undefined;
++  // Values match rime::prefs::PeekTrigger.
++  protected accessor peekTriggerOptions_: DropdownMenuOptionList = [
++    {value: 0, name: loadTimeData.getString('peekTriggerAlt')},
++    {value: 1, name: loadTimeData.getString('peekTriggerCtrl')},
++    {value: 2, name: loadTimeData.getString('peekTriggerShift')},
++  ];
+   // Values match rime::prefs::AdaptiveDarkModeWhen.
+   protected accessor adaptiveDarkModeWhenOptions_: DropdownMenuOptionList = [
+     {value: 0, name: loadTimeData.getString('adaptiveDarkModeFollowSystem')},

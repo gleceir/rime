@@ -21,6 +21,7 @@
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -28,6 +29,7 @@
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/input/native_web_keyboard_event.h"
+#include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/split_tab_data.h"
 #include "components/vector_icons/vector_icons.h"
 #include "content/public/browser/frame_tree_node_id.h"
@@ -144,6 +146,12 @@ class PeekOverlay : public views::View {
         base::BindRepeating(&PeekOverlay::OnClosePressed,
                             base::Unretained(this)),
         vector_icons::kCloseIcon, IDS_APP_CLOSE));
+    split_button_ = AddChildView(CreatePeekButton(
+        base::BindRepeating(&PeekOverlay::OnSplitPressed,
+                            base::Unretained(this)),
+        kSplitSceneIcon, IDS_RIME_PEEK_SPLIT));
+    // As in Zen: Close, then Expand (Open as Tab), then Split.
+    ReorderChildView(close_button_, 1);
 
     // Escape closes Peek when its buttons have focus. The page's own Escape
     // goes through PeekController::PreHandleKeyboardEvent().
@@ -192,6 +200,9 @@ class PeekOverlay : public views::View {
         GetMirroredRect(gfx::Rect(x, y, kButtonSize, kButtonSize)));
     y += kButtonSize + kButtonGap;
     open_as_tab_button_->SetBoundsRect(
+        GetMirroredRect(gfx::Rect(x, y, kButtonSize, kButtonSize)));
+    y += kButtonSize + kButtonGap;
+    split_button_->SetBoundsRect(
         GetMirroredRect(gfx::Rect(x, y, kButtonSize, kButtonSize)));
   }
 
@@ -261,10 +272,17 @@ class PeekOverlay : public views::View {
 
   void OnClosePressed() { controller_->CloseSoon(); }
 
+  void OnSplitPressed() {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&PeekController::OpenInSplit,
+                                  controller_->GetWeakPtr()));
+  }
+
   const raw_ptr<PeekController> controller_;
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::ImageButton> open_as_tab_button_ = nullptr;
   raw_ptr<views::ImageButton> close_button_ = nullptr;
+  raw_ptr<views::ImageButton> split_button_ = nullptr;
 };
 
 BEGIN_METADATA(PeekOverlay)
@@ -421,6 +439,39 @@ void PeekController::OpenAsTab() {
       AddTabTypes::ADD_ACTIVE | AddTabTypes::ADD_INHERIT_OPENER, group);
 }
 
+void PeekController::OpenInSplit() {
+  if (!contents_) {
+    return;
+  }
+  TabStripModel* const model = browser_view_->browser()->GetTabStripModel();
+  const int index = model->active_index();
+  if (index == TabStripModel::kNoTab || model->GetActiveTab()->GetSplit()) {
+    OpenAsTab();
+    return;
+  }
+  const std::optional<tab_groups::TabGroupId> group =
+      model->GetTabGroupForTab(index);
+  int add_types = AddTabTypes::ADD_INHERIT_OPENER;
+  if (model->IsTabPinned(index)) {
+    add_types |= AddTabTypes::ADD_PINNED;
+  }
+
+  // The new tab must not be active when it joins the split: AddToNewSplit()
+  // pairs it with the active tab.
+  std::unique_ptr<content::WebContents> contents = TakeContents();
+  content::WebContents* const raw_contents = contents.get();
+  model->InsertWebContentsAt(index + 1, std::move(contents), add_types, group);
+  const int new_index = model->GetIndexOfWebContents(raw_contents);
+  if (new_index == TabStripModel::kNoTab) {
+    return;
+  }
+  model->AddToNewSplit(
+      {new_index},
+      split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide),
+      split_tabs::SplitTabCreatedSource::kLinkClick);
+  model->ActivateTabAt(model->GetIndexOfWebContents(raw_contents));
+}
+
 void PeekController::UpdateBounds() {
   views::View* const contents = browser_view_->contents_container();
   if (!overlay_ || !contents || !contents->parent()) {
@@ -483,6 +534,10 @@ content::WebContents* PeekController::OpenURLFromTab(
       return browser_view_->browser()->OpenURL(
           tab_params, std::move(navigation_handle_callback));
     }
+    case WindowOpenDisposition::kSaveToDisk:
+      // An alt-clicked link.
+      MaybeDownloadAltClickedLink(source, params);
+      return nullptr;
     default:
       // Downloads and the rest are handled by the window as usual.
       return browser_view_->browser()->OpenURL(

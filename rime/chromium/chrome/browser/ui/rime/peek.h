@@ -48,20 +48,28 @@ class Peek {
   ui::ScopedUnownedUserData<Peek> scoped_unowned_user_data_;
 };
 
-// Whether shift-clicked links and links to other sites in pinned tabs open in
-// Peek for `profile`.
+// Whether links clicked with the Peek trigger and links to other sites in
+// pinned tabs open in Peek for `profile`.
 bool IsPeekEnabled(Profile* profile);
 
-// Called by the browser window for links that a page opens. Opens a
-// shift-clicked link from the active tab of `browser` in Peek, and returns
-// whether it did. Other links, links from the context menu and popups are left
-// to the caller.
+// Called by the browser window for links that a page opens. Opens a link
+// clicked with the Peek trigger (Alt, Ctrl or Shift, as set in settings) from
+// the active tab of `browser` in Peek, and returns whether it did. An
+// alt-clicked link that doesn't open in Peek is downloaded, as it is in
+// Chromium, and this returns true for it too. Other links, links from the
+// context menu and popups are left to the caller.
 bool MaybeOpenLinkInPeek(BrowserWindowInterface* browser,
                          content::WebContents* source,
                          const content::OpenURLParams& params);
 
 // Adds a throttle that opens links to other sites clicked in a pinned tab in
 // Peek instead of in the tab.
+// Downloads an alt-clicked link, which a page sends as a kSaveToDisk OpenURL
+// so that Peek can open it instead. Returns false if `params` is anything
+// else.
+bool MaybeDownloadAltClickedLink(content::WebContents* source,
+                                 const content::OpenURLParams& params);
+
 void MaybeCreateAndAddPeekNavigationThrottle(
     content::NavigationThrottleRegistry& registry);
 

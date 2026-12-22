@@ -52,6 +52,11 @@ class PeekController : public Peek,
   // Moves Peek's page into a tab after the active tab, and activates it.
   void OpenAsTab();
 
+  // Moves Peek's page into a tab beside the active tab, in a split view with
+  // it, as Glance's split button does in Zen. If the active tab is already in
+  // a split view, the page opens as a tab instead.
+  void OpenInSplit();
+
   // Closes Peek once the current event is handled, for events from its own
   // views.
   void CloseSoon();
