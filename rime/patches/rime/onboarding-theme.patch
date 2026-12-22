@@ -1,0 +1,11 @@
+--- a/components/helium_onboarding/src/main.ts
++++ b/components/helium_onboarding/src/main.ts
+@@ -4,6 +4,8 @@ import './lib/chrome-send-polyfill';
+ import "@fontsource-variable/instrument-sans/index.css";
+ import "@imput/helium-prism/styles.css";
+ import './app.css'
++// Rime: Rime's colors in place of Helium's.
++import './rime-theme.css'
+ import { initStrings, s } from './lib/strings';
+ 
+ await initStrings();

@@ -1,0 +1,49 @@
+/* You can use, redistribute, and/or modify this source code under
+   the terms of the GPL-3.0 license that can be found in the LICENSE file. */
+
+/* Rime's colors for the setup pages, in place of Helium's navy and blue
+   (@imput/helium-prism/styles.css). Everything is built on the brand teal,
+   #2A84A4, and the near-black and ice blues of resources/branding. The
+   background gradient and the shimmer over it both follow
+   --bg-gradient-start and --bg-gradient-end. */
+
+:root {
+    --primary: #0b1f2a;
+    --secondary: #46697a;
+    --tertiary: #62879a;
+
+    --helium-blue: #2a84a4;
+    --helium-blue-hover: #3092b4;
+    --helium-blue-press: #267795;
+
+    --bg-surface: #f6fbfd;
+    --bg-gradient-start: #f0f8fb;
+    --bg-gradient-end: #9fd2e4;
+    --intro-gradient-start: #dff0f6;
+    --intro-gradient-end: #f0f8fb;
+
+    --tooltip-bg: #e2f1f7;
+    --tooltip-shadow: color-mix(in srgb, #8bbccd 50%, transparent);
+
+    --helium-elevated: #2a84a4;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --primary: #e3f0f4;
+        --secondary: #8fb7c6;
+        --tertiary: #7aa1b1;
+        --white: var(--primary);
+
+        --tooltip-bg: #173a4c;
+        --tooltip-shadow: color-mix(in srgb, var(--tooltip-bg) 40%, transparent);
+
+        --bg-surface: #08161e;
+        --bg-gradient-start: #0c222d;
+        --bg-gradient-end: #1f6f8c;
+        --intro-gradient-start: var(--bg-gradient-start);
+        --intro-gradient-end: var(--bg-gradient-end);
+
+        --helium-elevated: #a6d6e7;
+    }
+}
