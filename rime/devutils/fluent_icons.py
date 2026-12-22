@@ -44,7 +44,7 @@ ICONS = [
     ("kSearchIcon", 0xE721, 14, 20, False, "Search"),
     ("kSidebarLeftIcon", 0xE90C, 16, 20, True, "DockLeft"),
     ("kSidebarRightIcon", 0xE90D, 16, 20, True, "DockRight"),
-    ("kMenuIcon", 0xE700, 16, 20, True, "GlobalNavigationButton"),
+    ("kMenuIcon", 0xE712, 16, 20, False, "More"),
     ("kAddIcon", 0xE710, 14, 20, True, "Add"),
     ("kExtensionsIcon", 0xEA86, 16, 20, True, "Puzzle"),
     ("kStarIcon", 0xE734, 16, 18, False, "FavoriteStar"),
