@@ -5,11 +5,14 @@
 #define CHROME_BROWSER_UI_VIEWS_RIME_FLOATING_URL_BAR_CONTROLLER_H_
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "ui/gfx/font_list.h"
 #include "chrome/browser/ui/rime/floating_url_bar.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -31,6 +34,32 @@ class FloatingUrlBarHost;
 
 // Whether `location_bar` is floating over the page.
 bool IsFloatingLocationBar(const LocationBar* location_bar);
+
+// Whether a location bar floats in any window. While one does, the omnibox
+// suggestions take the new tab page's search box style (app.css in
+// new-tab-page.patch and new-tab-page-suggestions.patch).
+bool IsAnyLocationBarFloating();
+
+// Tells the floating bar how tall the suggestions panel that opened under
+// `location_bar` is, counting the bar itself, or 0 when it closed. The box
+// grows to fill it, so the whole panel is one piece of the box's acrylic.
+void SetFloatingPanelHeight(const LocationBar* location_bar, int height);
+
+// The new tab page's search box, for the floating bar and its suggestions:
+// rows 44 DIP tall, inset 8 DIP from the box's sides with 8 DIP corners, and
+// 8 DIP below the last one; icons centered 26 DIP and text starting 50 DIP
+// from the box's edge; text 2 px larger than the omnibox's (16 px).
+inline constexpr int kFloatingRowHeight = 44;
+inline constexpr int kFloatingRowInset = 8;
+inline constexpr int kFloatingRowRadius = 8;
+inline constexpr int kFloatingBottomPadding = 8;
+inline constexpr int kFloatingIconCenterX = 26;
+inline constexpr int kFloatingTextX = 50;
+inline constexpr int kFloatingFontSizeDelta = 2;
+
+// The search box's row tints, over its fill, and its addresses in Rime's teal.
+SkColor GetFloatingRowColor(bool dark, bool selected);
+SkColor GetFloatingUrlColor(bool dark);
 
 // Floats the location bar over the page, like Zen's URL bar. It moves the
 // toolbar's LocationBarView into a box above the contents, the new tab page's
@@ -60,6 +89,9 @@ class FloatingUrlBarController : public FloatingUrlBar,
 
   // Places the floating card over the page.
   void UpdateBounds();
+
+  // See SetFloatingPanelHeight().
+  void SetPanelHeight(int height);
 
   // FloatingUrlBar:
   bool ShowForNewTab() override;
@@ -117,6 +149,10 @@ class FloatingUrlBarController : public FloatingUrlBar,
   // What was typed in a bar for a new tab that was closed without going
   // anywhere, as Zen keeps it.
   std::u16string new_tab_draft_;
+  // The omnibox's font in the toolbar, put back when the bar lands.
+  std::optional<gfx::FontList> docked_font_;
+  // The suggestions panel's height, from SetFloatingPanelHeight().
+  int panel_height_ = 0;
   // Set while the location bar is moving, when focus changes are our own.
   bool moving_ = false;
   // Set once the window is going away, when nothing else needs to hear that

@@ -1,0 +1,53 @@
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -1024,9 +1024,39 @@
+     location_icon_view_->SetVisible(false);
+   }
+ 
++  // Rime: floating, the rightmost icon is centered as far from the right
++  // edge as the location icon is from the left, so the box's ends match.
++  const bool rime_floating_ends = rime::IsFloatingLocationBar(this) &&
++                                  !location_icon_view_->ShouldShowLabel() &&
++                                  !ShouldShowKeywordBubble();
++  bool rime_rightmost = true;
++  auto rime_edge_padding = [&](View* view, int edge_padding) {
++    if (!rime_floating_ends || !rime_rightmost) {
++      return edge_padding;
++    }
++    rime_rightmost = false;
++    // In the page action container, the icon at its right end.
++    View* icon = view;
++    if (view == page_action_container_) {
++      for (View* child : std::views::reverse(view->children())) {
++        if (child->GetVisible()) {
++          icon = child;
++          break;
++        }
++      }
++    }
++    if (icon != view && icon->GetPreferredSize().width() >
++                            view->GetPreferredSize().width()) {
++      icon = view;
++    }
++    return std::max(0, rime::kFloatingIconCenterX -
++                           icon->GetPreferredSize().width() / 2);
++  };
++
+   auto add_trailing_decoration = [&](View* view, int intra_item_padding,
+                                      int edge_padding) {
+     if (view->GetVisible()) {
++      edge_padding = rime_edge_padding(view, edge_padding);
+       trailing_decorations.AddDecoration(
+           vertical_padding, location_height, /*auto_collapse=*/false,
+           /*max_fraction=*/0, intra_item_padding, edge_padding, view);
+@@ -1054,7 +1084,9 @@
+                             : vertical_padding,
+           is_capsule_active ? capsule_height : location_height,
+           /*auto_collapse=*/false, /*max_fraction=*/0,
+-          /*intra_item_padding=*/0, edge_padding, page_action_container_);
++          /*intra_item_padding=*/0,
++          rime_edge_padding(page_action_container_, edge_padding),
++          page_action_container_);
+     }
+   } else {
+     // When the AIM page action is shown as the right-most page action in the

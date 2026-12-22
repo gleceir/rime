@@ -1,0 +1,99 @@
+--- a/chrome/browser/resources/new_tab_page/app.css
++++ b/chrome/browser/resources/new_tab_page/app.css
+@@ -46,12 +46,12 @@
+   --rime-ntp-logo-bottom: #2a84a4;
+   --rime-ntp-box: rgb(255 255 255 / 0.55);
+   --rime-ntp-box-hovered: rgb(255 255 255 / 0.7);
+-  --rime-ntp-box-open: rgb(255 255 255 / 0.8);
+   --rime-ntp-box-border: rgb(0 0 0 / 0.07);
+   --rime-ntp-text: rgb(0 0 0 / 0.88);
+   --rime-ntp-text-dimmed: rgb(0 0 0 / 0.5);
+   --rime-ntp-row-hovered: rgb(0 0 0 / 0.04);
+   --rime-ntp-row-selected: rgb(0 0 0 / 0.07);
++  --rime-ntp-url: #2a84a4;
+ }
+ 
+ /**
+@@ -217,6 +217,25 @@
+ }
+ 
+ ntp-searchbox {
++  /* Rime: suggestions as in the address bar: rows inset from both sides of
++   * the box, the selected one a rounded tint with no bar beside it. The
++   * icons stay in line with the box's search icon. */
++  --color-searchbox-results-focus-indicator: transparent;
++  --cr-searchbox-match-end-radius: 8px;
++  --cr-searchbox-match-margin-inline-end: 8px;
++  --cr-searchbox-match-margin-inline-start: 8px;
++  --cr-searchbox-match-padding-inline-start: 4px;
++  --cr-searchbox-match-start-radius: 8px;
++  /* Rime: the box has focus when the page opens, and still names the search
++   * engine until you type, as the floating address bar does. */
++  --cr-searchbox-focused-placeholder-visibility: visible;
++  /* Rime: addresses in Rime's teal, and the selected row's icon and dimmed
++   * text in the box's own greys rather than Helium's blue. */
++  --color-searchbox-results-dim-selected: var(--rime-ntp-text-dimmed);
++  --color-searchbox-results-foreground-selected: var(--rime-ntp-text);
++  --color-searchbox-results-icon-selected: var(--rime-ntp-text-dimmed);
++  --color-searchbox-results-url: var(--rime-ntp-url);
++  --color-searchbox-results-url-selected: var(--rime-ntp-url);
+   /* Rime: a translucent box; see the end of this file. */
+   --color-searchbox-background: var(--rime-ntp-box);
+   --color-searchbox-background-hovered: var(--rime-ntp-box-hovered);
+@@ -652,12 +671,12 @@
+     --rime-ntp-logo-bottom: #8ec9dd;
+     --rime-ntp-box: rgb(255 255 255 / 0.06);
+     --rime-ntp-box-hovered: rgb(255 255 255 / 0.09);
+-    --rime-ntp-box-open: rgb(255 255 255 / 0.09);
+     --rime-ntp-box-border: rgb(255 255 255 / 0.08);
+     --rime-ntp-text: rgb(255 255 255 / 0.92);
+     --rime-ntp-text-dimmed: rgb(255 255 255 / 0.45);
+     --rime-ntp-row-hovered: rgb(255 255 255 / 0.05);
+     --rime-ntp-row-selected: rgb(255 255 255 / 0.09);
++    --rime-ntp-url: #8ec9dd;
+   }
+ }
+ 
+@@ -682,7 +701,8 @@
+   --color-searchbox-background: var(--rime-ntp-box-hovered);
+ }
+ 
+-/* The suggestions open inside the box, which grows down over the page. */
++/* The suggestions open inside the box, which grows down over the page and
++ * looks as it does before typing. */
+ ntp-searchbox[dropdown-is-visible] {
+-  --color-searchbox-background: var(--rime-ntp-box-open);
+-}
++  --color-searchbox-background: var(--rime-ntp-box);
++}
+--- a/ui/webui/resources/cr_components/searchbox/searchbox_match.css
++++ b/ui/webui/resources/cr_components/searchbox/searchbox_match.css
+@@ -72,9 +72,13 @@
+ }
+ 
+ :host(:not([is-lens-searchbox_])) .container:not(.actions) {
+-  margin-inline-end: 16px;
+-  border-start-end-radius: 24px;
+-  border-end-end-radius: 24px;
++  margin-inline-end: var(--cr-searchbox-match-margin-inline-end, 16px);
++  border-start-end-radius: var(--cr-searchbox-match-end-radius, 24px);
++  border-end-end-radius: var(--cr-searchbox-match-end-radius, 24px);
++  /* Rime: lets a page inset the rows and round both ends. */
++  margin-inline-start: var(--cr-searchbox-match-margin-inline-start, 0);
++  border-start-start-radius: var(--cr-searchbox-match-start-radius, 0);
++  border-end-start-radius: var(--cr-searchbox-match-start-radius, 0);
+ }
+ 
+ :host-context([has-secondary-side]):host-context([can-show-secondary-side]) .container:not(.actions) {
+--- a/ui/webui/resources/cr_components/searchbox/searchbox_input.css
++++ b/ui/webui/resources/cr_components/searchbox/searchbox_input.css
+@@ -259,7 +259,8 @@
+    * read by screen readers. Using color: transparent or other ways of
+    * visually hiding the placeholder does not work well with 'Find in page...'
+    * as the placeholder text can get highlighted. */
+-  visibility: hidden;
++  /* Rime: a page can keep it visible, as the address bar does. */
++  visibility: var(--cr-searchbox-focused-placeholder-visibility, hidden);
+ }
+ 
+ :host([in-keyword-mode]) :is(input, textarea):focus::placeholder {

@@ -1,0 +1,104 @@
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -1747,10 +1747,9 @@
+   }
+ 
+   // Rime: floating over the page, the address bar sits in a frosted box of its
+-  // own (floating_url_bar_controller.cc), which shows through it until the
+-  // suggestions open below.
+-  if (!is_popup_mode_ && !high_contrast && rime::IsFloatingLocationBar(this) &&
+-      !GetOmniboxController()->IsPopupOpen()) {
++  // own (floating_url_bar_controller.cc), which shows through it, and
++  // grows under the suggestions when they open.
++  if (!is_popup_mode_ && !high_contrast && rime::IsFloatingLocationBar(this)) {
+     background_color_ = SK_ColorTRANSPARENT;
+   }
+ 
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
+@@ -98,6 +98,9 @@
+   raw_ptr<views::View> contents_;
+   // Rime: the location bar the panel opens under.
+   raw_ptr<const LocationBar> rime_location_bar_;
++  // Rime: whether the panel is see-through over the floating bar's box,
++  // which paints its acrylic, outline and shadow instead.
++  bool rime_over_floating_box_ = false;
+ 
+   // Only used on platforms that support Aura (non-Mac).
+   [[maybe_unused]] bool forward_mouse_events_;
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
+@@ -383,6 +383,23 @@
+ }
+ 
+ void RoundedOmniboxResultsFrame::Layout(PassKey) {
++  // Rime: over the floating bar, the bar's box grows under the panel
++  // (floating_url_bar_controller.cc), so the panel paints no fill or shadow
++  // of its own and the whole of it is the box's acrylic. The empty border
++  // keeps the shadow's insets, so the contents stay where they were.
++  const bool over_floating_box =
++      !draw_shadow_in_webui_ && rime::IsFloatingLocationBar(rime_location_bar_);
++  if (over_floating_box != rime_over_floating_box_) {
++    rime_over_floating_box_ = over_floating_box;
++    if (over_floating_box) {
++      contents_host_->SetBackground(nullptr);
++      SetBorder(views::CreateEmptyBorder(GetShadowInsets()));
++    } else {
++      contents_host_->SetBackground(
++          views::CreateSolidBackground(kColorOmniboxResultsBackground));
++      SetElevation(kDefaultElevation);
++    }
++  }
+   // This is called when the Widget resizes due to results changing. Resizing
+   // the Widget is fast on ChromeOS, but slow on other platforms, and can't be
+   // animated smoothly.
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
+@@ -51,6 +51,18 @@
+ 
+ namespace {
+ 
++// Rime: tells the floating bar how tall the panel is, without the room for
++// its shadow, so the bar's box can grow under it.
++void RimeUpdateFloatingPanel(LocationBarView* location_bar,
++                             const gfx::Rect& target_bounds) {
++  if (rime::IsFloatingLocationBar(location_bar)) {
++    rime::SetFloatingPanelHeight(
++        location_bar,
++        target_bounds.height() -
++            RoundedOmniboxResultsFrame::GetShadowInsets().height());
++  }
++}
++
+ // Returns the bounds for the popup widget's content frame (before shadow
+ // insets) when in debug mode. The bounds are calculated such that:
+ //  1. The widget takes up half the width of the content area.
+@@ -314,6 +326,7 @@
+ void OmniboxPopupViewViews::UpdatePopupBounds() {
+   if (widget_) {
+     widget_->SetTargetBounds(GetTargetBounds());
++    RimeUpdateFloatingPanel(location_bar_view_, GetTargetBounds());
+   }
+ }
+ 
+@@ -373,6 +386,9 @@
+       // The active descendant should be cleared when the popup closes.
+       UpdateAccessibleActiveDescendantForInvokingView();
+       FireAXEventsForNewActiveDescendant(nullptr);
++      // Rime: the floating bar's box shrinks back to the bar, once the popup
++      // and its state are closed, as that lays the location bar out again.
++      rime::SetFloatingPanelHeight(location_bar_view_, 0);
+     }
+     return;
+   }
+@@ -472,6 +488,10 @@
+     controller()->popup_state_manager()->SetPopupState(
+         OmniboxPopupState::kClassic);
+   }
++
++  // Rime: after the state says the popup is open, as resizing the floating
++  // bar's box lays the location bar out again, which checks the state.
++  RimeUpdateFloatingPanel(location_bar_view_, GetTargetBounds());
+ 
+   InvalidateLayout();
+ }

@@ -1,0 +1,87 @@
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -436,6 +436,12 @@
+     </message>
+     <message name="IDS_SETTINGS_URL_BAR_FLOAT_MODE_NORMAL" desc="Option in the floating address bar menu: the bar never floats.">
+       Never
++    </message>
++    <message name="IDS_SETTINGS_URL_BAR_FLOAT_NEW_TABS_HORIZONTAL" desc="Label for the toggle that makes the New Tab button and Ctrl+T open the floating address bar instead of the new tab page when tabs are on top.">
++      Use the floating address bar for new tabs in the horizontal layout
++    </message>
++    <message name="IDS_SETTINGS_URL_BAR_FLOAT_NEW_TABS_HORIZONTAL_SUBLABEL" desc="Description under the toggle that makes new tabs open the floating address bar in the horizontal layout.">
++      Skips the new tab page: a tab opens when you pick where to go
+     </message>
+     <message name="IDS_SETTINGS_SHOW_PROGRESS_BAR" desc="Label for the toggle that shows loading progress in the address bar.">
+       Show loading progress in the address bar
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -254,6 +254,9 @@
+       settings_api::PrefType::kBoolean;
+   // rime::kUrlBarFloatModePref
+   (*s_allowlist)["rime.urlbar.float_mode"] = settings_api::PrefType::kNumber;
++  // rime::kFloatNewTabsInHorizontalLayoutPref
++  (*s_allowlist)["rime.urlbar.float_new_tabs_horizontal"] =
++      settings_api::PrefType::kBoolean;
+ 
+   // Miscellaneous
+   (*s_allowlist)[::embedder_support::kAlternateErrorPagesEnabled] =
+--- a/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_layout_page.html.ts
+@@ -69,6 +69,11 @@
+     </settings-dropdown-menu>
+   </div>
+   <settings-toggle-button class="hr"
++      pref-key="rime.urlbar.float_new_tabs_horizontal"
++      label="$i18n{urlBarFloatNewTabsHorizontal}"
++      sub-label="$i18n{urlBarFloatNewTabsHorizontalSublabel}">
++  </settings-toggle-button>
++  <settings-toggle-button class="hr"
+       pref-key="helium.browser.zen_mode"
+       label="$i18n{browserZenMode}"
+       sub-label="$i18n{browserZenModeDescription}">
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -637,6 +637,10 @@
+       {"urlBarFloatModeWhenTyping", IDS_SETTINGS_URL_BAR_FLOAT_MODE_WHEN_TYPING},
+       {"urlBarFloatModeAlways", IDS_SETTINGS_URL_BAR_FLOAT_MODE_ALWAYS},
+       {"urlBarFloatModeNormal", IDS_SETTINGS_URL_BAR_FLOAT_MODE_NORMAL},
++      {"urlBarFloatNewTabsHorizontal",
++       IDS_SETTINGS_URL_BAR_FLOAT_NEW_TABS_HORIZONTAL},
++      {"urlBarFloatNewTabsHorizontalSublabel",
++       IDS_SETTINGS_URL_BAR_FLOAT_NEW_TABS_HORIZONTAL_SUBLABEL},
+       {"showProgressBar", IDS_SETTINGS_SHOW_PROGRESS_BAR},
+       {"shiftRightClickContextMenu",
+        IDS_SETTINGS_SHIFT_RIGHT_CLICK_CONTEXT_MENU},
+--- a/chrome/browser/ui/views/tabs/browser_tab_strip_controller.cc
++++ b/chrome/browser/ui/views/tabs/browser_tab_strip_controller.cc
+@@ -27,6 +27,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/rime/floating_url_bar.h"
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/public/tab_features.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+@@ -466,6 +467,12 @@
+ }
+ 
+ void BrowserTabStripController::CreateNewTab(NewTabTypes context) {
++  // Rime: the New Tab button opens the floating address bar, as Ctrl+T does,
++  // if the user chose it for new tabs in this layout.
++  if (context == NewTabTypes::kNewTabButton &&
++      rime::MaybeShowFloatingUrlBarForNewTab(browser_view_->browser())) {
++    return;
++  }
+   chrome::NewTab(browser_view_->browser(), context);
+ }
+ 
+--- a/chrome/browser/ui/views/tabs/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/BUILD.gn
+@@ -460,6 +460,7 @@
+     "//chrome/browser/search",
+     "//chrome/browser/tab_group_sync:factories",
+     "//chrome/browser/tab_list",
++    "//chrome/browser/ui/rime:floating_url_bar",
+     "//chrome/browser/ui:browser_command_controller",
+     "//chrome/browser/ui:browser_commands",
+     "//chrome/browser/ui:browser_element_identifiers",

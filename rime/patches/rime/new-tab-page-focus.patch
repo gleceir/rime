@@ -8,23 +8,37 @@
  
  import {ColorChangeUpdater} from 'chrome://resources/cr_components/color_change_listener/colors_css_updater.js';
  import {GlifAnimationState, VoiceSearchAction as ComposeVoiceSearchAction} from 'chrome://resources/cr_components/composebox/common.js';
-@@ -759,6 +760,13 @@ export class AppElement extends AppElementBase {
+@@ -381,6 +382,7 @@
+   private accessor logoColor_: SkColor|null = null;
+   protected accessor singleColoredLogo_: boolean = false;
+   protected accessor realboxShown_: boolean = false;
++  private rimeFocusedSearchbox_: boolean = false;
+   private accessor wasComposeboxOpened_: boolean = false;
+   protected accessor showLensUploadDialog_: boolean = false;
+   protected accessor showComposebox_: boolean = false;
+@@ -790,6 +792,19 @@
+       this.onLazyRendered_();
+     }
  
-   override firstUpdated() {
-     this.pageHandler_.onAppRendered(WindowProxy.getInstance().now());
 +    // Rime: the address bar is hidden on this page, so typing goes to the
-+    // page's own search box.
-+    const searchbox =
-+        this.shadowRoot.querySelector<NtpSearchboxElement>('#searchbox');
-+    if (searchbox) {
-+      searchbox.updateComplete.then(() => searchbox.focusInput());
++    // page's own search box. It is inert until the theme arrives, so focus
++    // it the first time it is shown.
++    if (changedPrivateProperties.has('realboxShown_') && this.realboxShown_ &&
++        !this.rimeFocusedSearchbox_) {
++      this.rimeFocusedSearchbox_ = true;
++      const searchbox =
++          this.shadowRoot.querySelector<NtpSearchboxElement>('#searchbox');
++      if (searchbox) {
++        searchbox.updateComplete.then(() => searchbox.focusInput());
++      }
 +    }
-     // Let the browser breathe and then render remaining elements.
-     WindowProxy.getInstance().waitForLazyRender().then(async () => {
-       // Wait for lazy_load.js to execute so that custom elements inside
++
+     if (changedPrivateProperties.has('theme_')) {
+       this.onThemeChange_();
+     }
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -976,8 +976,10 @@ bool BrowserWebContentsDelegate::ShouldFocusLocationBarByDefault(
+@@ -976,8 +976,10 @@
        return false;
      }
  

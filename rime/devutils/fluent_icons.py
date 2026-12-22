@@ -452,10 +452,19 @@ ICON_FILES = [
 ]
 
 
-# Icons drawn by hand, where no Fluent glyph fits: Aside's refresh, a thin
+# Icons drawn by hand, where no Fluent glyph fits or a glyph blurs: the
+# app menu's three dots, Aside's refresh, a thin
 # open circle with a solid arrowhead matched to its pixels at 100% display
 # scale (20 DIP canvas), and the bookmark ribbon (18 DIP canvas).
 CUSTOM_ICONS = {
+    # Fluent's More is three dots of 1.25 DIPs radius centered between
+    # pixels, which blur over three pixels at 100% scale. These are 3 DIP
+    # dots centered on pixels, 5 DIPs apart (20 DIP canvas).
+    "kMenuIcon": [
+        "CIRCLE, 4.5f, 10.5f, 1.5f",
+        "CIRCLE, 9.5f, 10.5f, 1.5f",
+        "CIRCLE, 14.5f, 10.5f, 1.5f",
+    ],
     # A ribbon with a notch at the bottom, in the Fluent glyphs' 1 DIP line,
     # on half pixels so the line stays sharp.
     "kBookmarkIcon": [
@@ -591,7 +600,7 @@ def write_cc(font):
     base = name[1:-4]
     if name in CUSTOM_ICONS:
       commands = CUSTOM_ICONS[name]
-      out.append("\n// %s, drawn by hand: it is not a Fluent glyph."
+      out.append("\n// %s, drawn by hand."
                  % label)
     else:
       commands = draw_glyph(glyph_set, cmap[codepoint], upem, size, canvas,

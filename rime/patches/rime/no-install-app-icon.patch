@@ -1,0 +1,17 @@
+--- a/chrome/browser/ui/web_applications/pwa_install_page_action.cc
++++ b/chrome/browser/ui/web_applications/pwa_install_page_action.cc
+@@ -174,11 +174,9 @@
+     return;
+   }
+ 
+-  if (manager_->IsProbablyPromotableWebApp()) {
+-    Show(web_contents, manager_->MaybeConsumeInstallAnimation());
+-  } else {
+-    Hide();
+-  }
++  // Rime: no install app icon in the address bar. Sites can still be
++  // installed from the app menu.
++  Hide();
+ }
+ 
+ void PwaInstallPageActionController::Show(content::WebContents* web_contents,

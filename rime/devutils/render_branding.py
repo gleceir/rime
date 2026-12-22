@@ -48,6 +48,8 @@ APP_MARGIN = 0.02
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 72, 96, 128, 256)
 # Grey of Chromium's monochrome product logo.
 MONO_GREY = '#3C4044'
+# Size of the mark in the new tab page's tab icon.
+NTP_SCALE = 13 / 16
 
 
 def _paths(parent):
@@ -157,9 +159,12 @@ class Logo:
         c, r = self.size / 2, self.mark_half
         return f'{c - r:g} {c - r:g} {2 * r:g} {2 * r:g}'
 
-    def glyph_svg(self, fill=None):
-        """The mark alone in one color (its own by default), filling the box."""
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{self.mark_box_str()}">'
+    def glyph_svg(self, fill=None, scale=1.0):
+        """The mark alone in one color (its own by default), centered at `scale`
+        of the box's size (filling it by default)."""
+        c, r = self.size / 2, self.mark_half / scale
+        box = f'{c - r:g} {c - r:g} {2 * r:g} {2 * r:g}'
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}">'
                 f'{self._mark(fill or self.mark_color)}</svg>')
 
     def logo_svg(self):
@@ -389,6 +394,10 @@ def main():
     jobs['tiles/Logo.png'] = (tile, 600, 600)
     jobs['tiles/SmallLogo.png'] = (tile, 176, 176)
     jobs['product_logo_22_mono.png'] = (logo.glyph_svg(MONO_GREY), 22, 22)
+    # The new tab page's tab icon, which the tab recolors to its text color.
+    # 13 px of 16, a little under the other tab icons, which fill theirs.
+    jobs['favicon_ntp_16.png'] = (logo.glyph_svg(MONO_GREY, NTP_SCALE), 16, 16)
+    jobs['favicon_ntp_32.png'] = (logo.glyph_svg(MONO_GREY, NTP_SCALE), 32, 32)
     for suffix, color in (('', '#000'), ('_white', '#fff')):
         for scale, helium_suffix in ((1, ''), (2, '_200')):
             jobs[f'product_logo{suffix}{helium_suffix}.png'] = (
@@ -411,7 +420,8 @@ def main():
 
     for name in ('raw.png', 'favicon_product_16.png', 'favicon_product_32.png',
                  'onboarding_favicon.png', 'tiles/Logo.png', 'tiles/SmallLogo.png',
-                 'product_logo_22_mono.png'):
+                 'product_logo_22_mono.png', 'favicon_ntp_16.png',
+                 'favicon_ntp_32.png'):
         save(name, images[name])
     for size in (16, 24, 32, 48, 64, 128, 256):
         name = f'product_icon/{size}x{size}.png'

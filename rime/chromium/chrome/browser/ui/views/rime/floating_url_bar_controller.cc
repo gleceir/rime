@@ -9,12 +9,13 @@
 
 #include "base/auto_reset.h"
 #include "base/functional/bind.h"
-#include "base/containers/flat_set.h"
+#include "base/containers/flat_map.h"
 #include "base/location.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/helium/helium_layout_state_controller.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/omnibox/omnibox_controller.h"
@@ -44,6 +45,7 @@
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/shadow_value.h"
 #include "ui/gfx/skia_paint_util.h"
+#include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
@@ -66,16 +68,20 @@ constexpr float kBoxBlurSigma = 30.0f;
 // on a light theme, where the omnibox's text is dark.
 struct BoxColors {
   SkColor fill;
+  // The search box's own fill, over the acrylic.
+  SkColor box;
   SkColor outline;
 };
 
 BoxColors GetBoxColors(bool dark) {
+  // The new tab page's open box over its darkened acrylic: 9% white and an 8%
+  // white outline (80% white and a 7% black outline on a light theme).
   if (dark) {
     return {SkColorSetARGB(0xCC, 0x17, 0x17, 0x17),
-            SkColorSetA(SK_ColorWHITE, 0x1F)};
+            SkColorSetA(SK_ColorWHITE, 0x17), SkColorSetA(SK_ColorWHITE, 0x14)};
   }
   return {SkColorSetARGB(0xCC, 0xF3, 0xF3, 0xF3),
-          SkColorSetA(SK_ColorBLACK, 0x14)};
+          SkColorSetA(SK_ColorWHITE, 0xCC), SkColorSetA(SK_ColorBLACK, 0x12)};
 }
 
 // A soft drop shadow, so the box stands out from the page: a wide, low one
@@ -89,9 +95,12 @@ gfx::ShadowValues GetBoxShadows() {
   };
 }
 
-// The location bars floating now, in any window.
-base::flat_set<const LocationBar*>& FloatingLocationBars() {
-  static base::NoDestructor<base::flat_set<const LocationBar*>> bars;
+// The location bars floating now, in any window, and their controllers.
+base::flat_map<const LocationBar*, FloatingUrlBarController*>&
+FloatingLocationBars() {
+  static base::NoDestructor<
+      base::flat_map<const LocationBar*, FloatingUrlBarController*>>
+      bars;
   return *bars;
 }
 
@@ -132,6 +141,7 @@ class FloatingUrlBarBox : public views::View {
     const BoxColors colors = GetBoxColors(color_utils::IsDark(
         GetColorProvider()->GetColor(kColorOmniboxResultsBackground)));
     canvas->DrawColor(colors.fill);
+    canvas->DrawColor(colors.box);
     gfx::RectF outline(GetLocalBounds());
     outline.Inset(0.5f);
     cc::PaintFlags flags;
@@ -178,11 +188,14 @@ class FloatingUrlBarHost : public views::View {
 
   // views::View:
   void Layout(PassKey) override {
-    // The location bar fills the box, so the suggestions open right under
-    // it.
+    // The box fills it all, under the suggestions too while they're open.
+    // The location bar fills the box's top, so the suggestions open right
+    // under it.
     const gfx::Rect box = GetBoxBounds();
+    gfx::Rect bar = box;
+    bar.set_height(kBoxHeight);
     for (views::View* child : children()) {
-      child->SetBoundsRect(box);
+      child->SetBoundsRect(child == children().front() ? box : bar);
     }
   }
 
@@ -233,6 +246,28 @@ END_METADATA
 
 bool IsFloatingLocationBar(const LocationBar* location_bar) {
   return location_bar && FloatingLocationBars().contains(location_bar);
+}
+
+bool IsAnyLocationBarFloating() {
+  return !FloatingLocationBars().empty();
+}
+
+void SetFloatingPanelHeight(const LocationBar* location_bar, int height) {
+  const auto it = FloatingLocationBars().find(location_bar);
+  if (it != FloatingLocationBars().end()) {
+    it->second->SetPanelHeight(height);
+  }
+}
+
+SkColor GetFloatingRowColor(bool dark, bool selected) {
+  // --rime-ntp-row-selected and --rime-ntp-row-hovered in app.css.
+  return dark ? SkColorSetA(SK_ColorWHITE, selected ? 0x17 : 0x0D)
+              : SkColorSetA(SK_ColorBLACK, selected ? 0x12 : 0x0A);
+}
+
+SkColor GetFloatingUrlColor(bool dark) {
+  // --rime-ntp-url in app.css.
+  return dark ? SkColorSetRGB(0x8E, 0xC9, 0xDD) : SkColorSetRGB(0x2A, 0x84, 0xA4);
 }
 
 FloatingUrlBarController::FloatingUrlBarController(BrowserView* browser_view)
@@ -292,6 +327,16 @@ bool FloatingUrlBarController::CanFloat() const {
 
 bool FloatingUrlBarController::ShowForNewTab() {
   if (!CanFloat()) {
+    return false;
+  }
+  // In the horizontal layout, new tabs open the new tab page unless the user
+  // chose the floating bar for them, or for everything.
+  const HeliumLayoutStateController* const layout =
+      HeliumLayoutStateController::From(browser_view_->browser());
+  if (layout && !layout->IsVerticalLayout() &&
+      GetMode() != UrlBarFloatMode::kAlways &&
+      !browser_view_->GetProfile()->GetPrefs()->GetBoolean(
+          kFloatNewTabsInHorizontalLayoutPref)) {
     return false;
   }
   if (is_floating() && reason_ != Reason::kNewTab) {
@@ -358,7 +403,12 @@ void FloatingUrlBarController::Float(Reason reason) {
     browser_view_->ReorderChildView(host_, browser_view_->children().size());
     host_->SetVisible(true);
   }
-  FloatingLocationBars().insert(location_bar);
+  FloatingLocationBars()[location_bar] = this;
+  // The new tab page's search box has larger text than the toolbar's bar.
+  views::Textfield* const omnibox = location_bar->omnibox_view();
+  docked_font_ = omnibox->GetFontList();
+  omnibox->SetFontList(
+      docked_font_->DeriveWithSizeDelta(kFloatingFontSizeDelta));
   // Shown again, if it was hidden over the new tab page.
   UpdateToolbarLocationBar();
   NotifyStateChanged();
@@ -382,6 +432,11 @@ void FloatingUrlBarController::Close(bool focus_page) {
     host_->SetVisible(false);
   }
   FloatingLocationBars().erase(location_bar);
+  panel_height_ = 0;
+  if (docked_font_) {
+    location_bar->omnibox_view()->SetFontList(*docked_font_);
+    docked_font_.reset();
+  }
   reason_ = Reason::kFocus;
   toolbar->InvalidateLayout();
   if (!destroying_) {
@@ -425,11 +480,23 @@ void FloatingUrlBarController::UpdateBounds() {
   // middle of the page, leaving room for the suggestions below it.
   const int width = std::max(
       0, std::min(kBoxMaxWidth, area.width() - 2 * kBoxSideMargin));
+  // Taller while the suggestions are open, to sit under them.
   gfx::Rect bounds(area.x() + (area.width() - width) / 2,
-                   area.y() + area.height() / 4, width, kBoxHeight);
+                   area.y() + area.height() / 4, width,
+                   std::max(kBoxHeight, panel_height_));
   // GetMargin() is negative, so this grows the bounds to fit the shadow.
   bounds.Inset(gfx::ShadowValue::GetMargin(GetBoxShadows()));
   host_->SetBoundsRect(bounds);
+}
+
+void FloatingUrlBarController::SetPanelHeight(int height) {
+  if (height == panel_height_) {
+    return;
+  }
+  panel_height_ = height;
+  if (is_floating()) {
+    UpdateBounds();
+  }
 }
 
 void FloatingUrlBarController::OnTabStripModelChanged(

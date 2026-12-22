@@ -20,7 +20,7 @@ enum class UrlBarFloatMode {
   // Floats when opened with the New Tab button, Ctrl+T or Ctrl+L, but stays in
   // the toolbar when clicked.
   kWhenTyping = 0,
-  // Also floats when clicked.
+  // Also floats when clicked, and for new tabs in the horizontal layout.
   kAlways = 1,
   // Never floats.
   kNormal = 2,
@@ -28,6 +28,12 @@ enum class UrlBarFloatMode {
 };
 
 inline constexpr char kUrlBarFloatModePref[] = "rime.urlbar.float_mode";
+
+// Whether the New Tab button and Ctrl+T open the floating bar in the
+// horizontal layout too, instead of the new tab page. The vertical layout
+// always floats it for new tabs.
+inline constexpr char kFloatNewTabsInHorizontalLayoutPref[] =
+    "rime.urlbar.float_new_tabs_horizontal";
 
 void RegisterFloatingUrlBarPrefs(PrefRegistrySimple* registry);
 UrlBarFloatMode GetUrlBarFloatMode(const PrefService* prefs);
@@ -44,7 +50,9 @@ class FloatingUrlBar {
 
   // Opens the bar for the New Tab button or Ctrl+T, so that a tab is only
   // opened when the user picks somewhere to go. Returns false when the
-  // caller should open a new tab itself.
+  // caller should open a new tab itself: when the bar can't float, or in the
+  // horizontal layout unless the mode is kAlways or
+  // kFloatNewTabsInHorizontalLayoutPref is set.
   virtual bool ShowForNewTab() = 0;
 
   // Opens the bar for Ctrl+L. Returns false when the caller should focus the

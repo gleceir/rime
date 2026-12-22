@@ -30,6 +30,10 @@ generated/product_logo.svg chrome/app/theme/chromium/product_logo.svg
 generated/favicon_product_16.png components/resources/default_100_percent/chromium/favicon_product.png
 generated/favicon_product_32.png components/resources/default_200_percent/chromium/favicon_product.png
 
+# Tab icon of the new tab page, which Helium set to its own logo
+generated/favicon_ntp_16.png chrome/app/theme/default_100_percent/common/favicon_ntp.png
+generated/favicon_ntp_32.png chrome/app/theme/default_200_percent/common/favicon_ntp.png
+
 # Logo with the browser's name
 generated/product_logo.png components/resources/default_100_percent/chromium/product_logo.png
 generated/product_logo_white.png components/resources/default_100_percent/chromium/product_logo_white.png

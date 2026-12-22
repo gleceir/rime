@@ -1,0 +1,205 @@
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -949,6 +949,19 @@
+         GetLayoutConstant(LayoutConstant::kLocationBarKeywordInputTextIndent);
+   }
+ 
++  // Rime: floating, the icon and text sit where the new tab page's search box
++  // has them: the icon centered 26 DIP and the text 50 DIP from the edge.
++  if (rime::IsFloatingLocationBar(this) && !location_icon_view_->ShouldShowLabel() &&
++      !ShouldShowKeywordBubble()) {
++    const int icon_size =
++        GetLayoutConstant(LayoutConstant::kLocationBarIconSize);
++    const gfx::Insets icon_padding =
++        GetLayoutInsets(LOCATION_BAR_PAGE_INFO_ICON_PADDING);
++    icon_left = rime::kFloatingIconCenterX - icon_size / 2 - icon_padding.left();
++    text_left = rime::kFloatingTextX - icon_left - icon_padding.width() -
++                icon_size;
++  }
++
+   LocationBarLayout leading_decorations(LocationBarLayout::Position::kLeftEdge,
+                                         text_left);
+   LocationBarLayout trailing_decorations(
+--- a/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_match_cell_view.cc
+@@ -13,6 +13,7 @@
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_view_views.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_text_view.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/omnibox/browser/actions/omnibox_action.h"
+ #include "components/omnibox/browser/autocomplete_match.h"
+@@ -134,6 +135,10 @@
+ 
+ // static
+ int OmniboxMatchCellView::GetRowHeight() {
++  // Rime: the floating bar's rows are as tall as the new tab page's.
++  if (rime::IsAnyLocationBarFloating()) {
++    return rime::kFloatingRowHeight;
++  }
+   // Spacious density uses the upstream row height.
+   // Rime: Aside's rows are 36 DIP apart, with the row's 2 DIP top inset.
+   return IsSpaciousUiDensity() ? 40 : 34;
+@@ -582,12 +587,23 @@
+   // This applies to both touch-UI and non-touch-UI.
+   // Rime: the panel no longer reaches 7 DIP past the location bar's edges, so
+   // the offset is 7 DIP less (-3 upstream).
++  // Rime: floating, centered under the box's icon; the row starts
++  // kFloatingRowInset DIP into the box.
++  if (rime::IsAnyLocationBarFloating()) {
++    return rime::kFloatingIconCenterX - rime::kFloatingRowInset -
++           kImageBoundsWidth / 2;
++  }
+   return GetLocationBarIconX() - 10 + kUniformRowHeightIconSize / 2 -
+          kImageBoundsWidth / 2;
+ }
+ 
+ int OmniboxMatchCellView::GetTextIndent() const {
+   // Rime: see GetImageIndent() (-1 upstream).
++  if (rime::IsAnyLocationBarFloating()) {
++    // Less the 4 DIP the text views are inset by, so the text lines up with
++    // the box's own.
++    return rime::kFloatingTextX - rime::kFloatingRowInset - 4;
++  }
+   return GetLocationBarTextX() - 8;
+ }
+ 
+--- a/chrome/browser/ui/views/omnibox/omnibox_row_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_row_view.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/ui/views/omnibox/omnibox_match_cell_view.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_view_views.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_result_view.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "components/omnibox/browser/omnibox_popup_selection.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/views/layout/box_layout.h"
+@@ -100,6 +101,10 @@
+ }
+ 
+ gfx::Insets OmniboxRowView::GetInsets() const {
++  // Rime: floating, the rows touch and are inset as in the new tab page.
++  if (rime::IsAnyLocationBarFloating()) {
++    return gfx::Insets::VH(0, rime::kFloatingRowInset);
++  }
+   return gfx::Insets::TLBR(2, 4, 0, 4);
+ }
+ 
+--- a/chrome/browser/ui/views/omnibox/omnibox_result_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_result_view.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/ui/views/omnibox/omnibox_suggestion_button_row_view.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_text_view.h"
+ #include "chrome/browser/ui/views/omnibox/remove_suggestion_bubble.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/omnibox/browser/autocomplete_match_type.h"
+ #include "components/omnibox/browser/omnibox.mojom-shared.h"
+@@ -43,6 +44,7 @@
+ #include "ui/color/color_id.h"
+ #include "ui/events/event.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/rounded_corners_f.h"
+ #include "ui/gfx/image/image_skia_operations.h"
+ #include "ui/gfx/paint_vector_icon.h"
+@@ -346,6 +348,18 @@
+         /*for_border_thickness=*/0);
+   }
+ 
++  // Rime: floating, the new tab page's row tints and corners.
++  if (rime::IsAnyLocationBarFloating() && !PrefersHighContrast(view) &&
++      (part_state == OmniboxPartState::SELECTED ||
++       part_state == OmniboxPartState::HOVERED)) {
++    return views::CreateRoundedRectBackground(
++        rime::GetFloatingRowColor(
++            color_utils::IsDark(view->GetColorProvider()->GetColor(
++                kColorOmniboxResultsBackground)),
++            part_state == OmniboxPartState::SELECTED),
++        rime::kFloatingRowRadius);
++  }
++
+   // Rime: a smaller corner than the panel's, as the row is inset in it.
+   return views::CreateRoundedRectBackground(
+       GetOmniboxBackgroundColorId(part_state), /*radius=*/6);
+--- a/chrome/browser/ui/views/omnibox/omnibox_text_view.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_text_view.cc
+@@ -16,10 +16,12 @@
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/omnibox/omnibox_theme.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/range/range.h"
+ #include "ui/gfx/render_text.h"
+@@ -198,7 +200,15 @@
+       id = selected ? kColorOmniboxResultsTextDimmedSelected
+                     : kColorOmniboxResultsTextDimmed;
+     }
+-    render_text_->ApplyColor(GetColorProvider()->GetColor(id), current_range);
++    SkColor color = GetColorProvider()->GetColor(id);
++    // Rime: floating, addresses are in Rime's teal, as in the new tab page.
++    if (rime::IsAnyLocationBarFloating() &&
++        (id == kColorOmniboxResultsUrl ||
++         id == kColorOmniboxResultsUrlSelected)) {
++      color = rime::GetFloatingUrlColor(color_utils::IsDark(
++          GetColorProvider()->GetColor(kColorOmniboxResultsBackground)));
++    }
++    render_text_->ApplyColor(color, current_range);
+   }
+ 
+   OnStyleChanged();
+@@ -213,7 +223,11 @@
+   render_text->SetElideBehavior(gfx::ELIDE_TAIL);
+   const gfx::FontList& font = views::TypographyProvider::Get().GetFont(
+       CONTEXT_OMNIBOX_POPUP, kTextStyle);
+-  render_text->SetFontList(font);
++  // Rime: the floating bar's suggestions are as large as its text.
++  render_text->SetFontList(
++      rime::IsAnyLocationBarFloating()
++          ? font.DeriveWithSizeDelta(rime::kFloatingFontSizeDelta)
++          : font);
+   render_text->SetText(text);
+   // Increase space between lines for multiline texts.
+   render_text->SetMinLineHeight(19);
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
+@@ -19,6 +19,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/page_load_metrics/observers/top_chrome_webui_metrics_observer.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
++#include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/omnibox/omnibox_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
+ #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+@@ -31,6 +32,7 @@
+ #include "chrome/browser/ui/views/omnibox/omnibox_row_view.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
+ #include "chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h"
++#include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/theme_copying_widget.h"
+ #include "components/omnibox/common/omnibox_feature_configs.h"
+ #include "components/omnibox/common/omnibox_metrics_utils.h"
+@@ -723,8 +725,15 @@
+   // space is dead unclickable/unhighlightable space. This extra padding is not
+   // added if the results section has no height (result set is empty or all
+   // results are hidden). See https://crbug.com/40128770 for additional context.
++  // Rime: floating, the new tab page's 8 DIP, and the floating bar's box is
++  // taller than the toolbar's location bar.
++  const bool rime_floating = rime::IsFloatingLocationBar(location_bar_view_);
+   if (popup_height != 0) {
+-    popup_height += 4;
++    popup_height += rime_floating ? rime::kFloatingBottomPadding : 4;
++  }
++  if (rime_floating) {
++    popup_height += location_bar_view_->height() -
++                    GetLayoutConstant(LayoutConstant::kLocationBarHeight);
+   }
+ 
+   // Add enough space on the top and bottom so it looks like there is the same
