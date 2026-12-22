@@ -1,0 +1,248 @@
+--- a/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc
++++ b/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc
+@@ -108,9 +108,17 @@
+   }
+ }
+ 
++void BookmarkPageActionController::SetRevealedByLocationBar(bool revealed) {
++  if (revealed_by_location_bar_ == revealed) {
++    return;
++  }
++  revealed_by_location_bar_ = revealed;
++  UpdatePageActionVisibility();
++}
++
+ bool BookmarkPageActionController::ShouldShowPageAction() const {
+   const auto& url = tab().GetContents()->GetLastCommittedURL();
+-  return browser_defaults::bookmarks_enabled &&
++  return revealed_by_location_bar_ && browser_defaults::bookmarks_enabled &&
+          edit_bookmarks_enabled_.GetValue() && url.is_valid() && !IsNTPUrl(url);
+ }
+ 
+@@ -123,18 +131,10 @@
+ 
+   page_action_controller_->OverrideImage(
+       kActionBookmarkThisTab,
+-      // Rime: Aside's Segoe Fluent Icons star.
+-      ui::ImageModel::FromVectorIcon(starred ? rime::kStarFilledIcon
+-                                             : rime::kStarIcon),
+-      starred ? page_actions::PageActionColorSource::kCascadingAccent
+-              : page_actions::PageActionColorSource::kForeground,
+-      should_animate && features::IsToolbarGlowUpEnabled()
+-          ? std::make_optional<page_actions::PageActionAnimationParams>(
+-                {.resource_id = IDR_STAR_LOTTIE,
+-                 .start_offset = starred ? 0.0f : 0.5f,
+-                 .end_offset = starred ? 0.25f : 0.75f,
+-                 .tween = gfx::Tween::FAST_OUT_SLOW_IN_3,
+-                 .duration = starred ? base::Milliseconds(400)
+-                                     : base::Milliseconds(250)})
+-          : std::nullopt);
++      // Rime: a bookmark ribbon in the Fluent style, filled once the page is
++      // bookmarked. It takes the toolbar's icon color either way, and has no
++      // animation, since Chrome's animates a star.
++      ui::ImageModel::FromVectorIcon(starred ? rime::kBookmarkFilledIcon
++                                             : rime::kBookmarkIcon),
++      page_actions::PageActionColorSource::kForeground, std::nullopt);
+ }
+--- a/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h
++++ b/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h
+@@ -47,6 +47,11 @@
+ 
+   static BookmarkPageActionController* From(tabs::TabInterface* tab);
+ 
++  // Rime: the star shows only while the location bar is being edited, or
++  // while the bookmark bubble is open. The location bar sets this for the
++  // active tab.
++  void SetRevealedByLocationBar(bool revealed);
++
+   // BookmarkTabHelperObserver
+   void URLStarredChanged(content::WebContents* web_contents,
+                          bool starred,
+@@ -70,6 +75,7 @@
+ 
+   const raw_ref<page_actions::PageActionController> page_action_controller_;
+   BooleanPrefMember edit_bookmarks_enabled_;
++  bool revealed_by_location_bar_ = false;
+ 
+   base::ScopedObservation<BookmarkTabHelper, BookmarkTabHelperObserver>
+       tab_helper_observation_{this};
+--- a/chrome/browser/ui/views/location_bar/BUILD.gn
++++ b/chrome/browser/ui/views/location_bar/BUILD.gn
+@@ -76,6 +76,7 @@
+     "//chrome/browser:defaults",
+     "//chrome/browser/ui/views/helium:native_frame_materials",
+     "//chrome/browser/ui/views/rime:copy_url_button",
++    "//chrome/browser/ui/views/bookmarks",
+     "//chrome/browser/ui/views/rime:frame_chip_colors",
+     # Rime: the suggestion panel's corners.
+     "//chrome/browser/ui/views/rime:aside_metrics",
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -65,6 +65,10 @@
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/copy_url_button.h"
++#include "chrome/browser/ui/views/bookmarks/bookmark_bubble_view.h"
++#include "chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h"
++#include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/widget/widget_observer.h"
+ #include "chrome/browser/ui/views/rime/frame_chip_colors.h"
+ #include "chrome/browser/ui/views/rime/page_color.h"
+ #include "chrome/browser/ui/views/rime/page_title_label.h"
+@@ -239,6 +243,34 @@
+ 
+ // LocationBarView -----------------------------------------------------------
+ 
++// Rime: watches the bookmark bubble's widget, to hide the bookmark star again
++// once the bubble closes.
++class LocationBarView::BookmarkBubbleWatcher : public views::WidgetObserver {
++ public:
++  BookmarkBubbleWatcher(LocationBarView* location_bar, views::Widget* widget)
++      : location_bar_(location_bar) {
++    observation_.Observe(widget);
++  }
++
++  bool IsWatching(views::Widget* widget) const {
++    return observation_.IsObservingSource(widget);
++  }
++
++  // views::WidgetObserver:
++  void OnWidgetDestroying(views::Widget* widget) override {
++    observation_.Reset();
++    // The bubble still counts as open until it is gone.
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&LocationBarView::UpdateBookmarkStar,
++                                  location_bar_->weak_factory_.GetWeakPtr()));
++  }
++
++ private:
++  const raw_ptr<LocationBarView> location_bar_;
++  base::ScopedObservation<views::Widget, views::WidgetObserver> observation_{
++      this};
++};
++
+ LocationBarView::LocationBarView(BrowserWindowInterface* browser,
+                                  Profile* profile,
+                                  CommandUpdater* command_updater,
+@@ -338,6 +370,9 @@
+ }
+ 
+ void LocationBarView::Init() {
++  // Rime: hover over the location bar's buttons counts as hover over the
++  // location bar, for the copy link button.
++  SetNotifyEnterExitOnChild(true);
+   TRACE_EVENT0("omnibox", "LocationBarView::Init");
+   static bool has_logged_startup_to_init = false;
+   if (!has_logged_startup_to_init) {
+@@ -2096,6 +2131,12 @@
+   OnOmniboxHovered(true);
+ }
+ 
++void LocationBarView::OnMouseEntered(const ui::MouseEvent& event) {
++  // Rime: the copy link button shows while the pointer is over the location
++  // bar, its buttons included.
++  UpdateCopyUrlButton();
++}
++
+ void LocationBarView::OnMouseExited(const ui::MouseEvent& event) {
+   OnOmniboxHovered(false);
+ }
+@@ -2497,6 +2538,7 @@
+ }
+ 
+ void LocationBarView::UpdateCopyUrlButton() {
++  UpdateBookmarkStar();
+   if (!copy_url_button_) {
+     return;
+   }
+@@ -2504,12 +2546,44 @@
+   copy_url_button_->Update(
+       GetLocationBarModel()->GetURL(),
+       /*editing=*/(omnibox_view_ && omnibox_view_->HasFocus()) ||
+-          GetOmniboxController()->edit_model()->user_input_in_progress());
++          GetOmniboxController()->edit_model()->user_input_in_progress(),
++      /*hovered=*/IsMouseHovered());
+   if (copy_url_button_->GetVisible() != was_visible) {
+     InvalidateLayout();
+   }
+ }
+ 
++void LocationBarView::UpdateBookmarkStar() {
++  if (!browser_ || !omnibox_view_) {
++    return;
++  }
++  tabs::TabInterface* const tab = browser_->GetActiveTabInterface();
++  BookmarkPageActionController* const controller =
++      tab ? BookmarkPageActionController::From(tab) : nullptr;
++  if (!controller) {
++    return;
++  }
++  const bool editing =
++      omnibox_view_->HasFocus() ||
++      GetOmniboxController()->edit_model()->user_input_in_progress();
++  // Clicking the star opens its bubble, which takes focus from the location
++  // bar: the star stays until the bubble closes.
++  views::BubbleDialogDelegate* const bubble =
++      BookmarkBubbleView::bookmark_bubble();
++  views::Widget* const bubble_widget = bubble ? bubble->GetWidget() : nullptr;
++  if (bubble_widget && !bubble_widget->IsClosed()) {
++    if (!bookmark_bubble_watcher_ ||
++        !bookmark_bubble_watcher_->IsWatching(bubble_widget)) {
++      bookmark_bubble_watcher_ =
++          std::make_unique<BookmarkBubbleWatcher>(this, bubble_widget);
++    }
++  } else {
++    bookmark_bubble_watcher_.reset();
++  }
++  controller->SetRevealedByLocationBar(editing ||
++                                       bookmark_bubble_watcher_ != nullptr);
++}
++
+ bool LocationBarView::IsFullWebUiOmniboxReady() const {
+   return is_full_webui_omnibox_ && omnibox_popup_view_ &&
+          omnibox_popup_view_->IsPopupHandlerReady();
+@@ -2524,6 +2598,7 @@
+   } else {
+     hover_animation_.Hide();
+   }
++  UpdateCopyUrlButton();
+ }
+ 
+ void LocationBarView::OnTouchUiChanged() {
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.h
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.h
+@@ -395,9 +395,14 @@
+   // Updates the color of the icon for the "clear all" button.
+   void RefreshClearAllButtonIcon();
+ 
+-  // Shows the copy link button when there is a page address to copy.
++  // Shows the copy link button when there is a page address to copy and the
++  // pointer is over the location bar. Also updates the bookmark star.
+   void UpdateCopyUrlButton();
+ 
++  // Rime: shows the bookmark star of the active tab only while the location
++  // bar is being edited, or while the bookmark bubble is open.
++  void UpdateBookmarkStar();
++
+   // Returns true if a keyword is selected in the model.
+   bool ShouldShowKeywordBubble() const;
+ 
+@@ -483,6 +488,7 @@
+   bool OnMouseDragged(const ui::MouseEvent& event) override;
+   void OnMouseReleased(const ui::MouseEvent& event) override;
+   void OnMouseMoved(const ui::MouseEvent& event) override;
++  void OnMouseEntered(const ui::MouseEvent& event) override;
+   void OnMouseExited(const ui::MouseEvent& event) override;
+   void ShowContextMenu(const gfx::Point& p,
+                        ui::mojom::MenuSourceType source_type) override;
+@@ -657,6 +663,10 @@
+   // Copies the page's URL. Only in browser windows.
+   raw_ptr<rime::CopyUrlButton> copy_url_button_ = nullptr;
+ 
++  // Rime: calls UpdateBookmarkStar() when the bookmark bubble closes.
++  class BookmarkBubbleWatcher;
++  std::unique_ptr<BookmarkBubbleWatcher> bookmark_bubble_watcher_;
++
+   // A label to show the AI Mode hint text.
+   raw_ptr<views::Label> ai_mode_hint_label_ = nullptr;
+ 

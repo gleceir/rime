@@ -151,7 +151,14 @@ void AddPageColorMixer(ui::ColorProvider* provider,
   mixer[kColorOmniboxText] = {text};
   mixer[kColorOmniboxTextDimmed] = {dimmed};
   mixer[kColorOmniboxActionIcon] = {icon};
-  mixer[kColorOmniboxActionIconHover] = {text};
+  // A highlight behind page action icons, like the toolbar buttons' hover:
+  // Chrome paints it behind an icon while it is hovered or its bubble is
+  // open, so it can't be the text color.
+  mixer[kColorOmniboxActionIconHover] = {hover};
+  // The solid background behind an icon while its bubble is open, under that
+  // highlight: the toolbar, so it doesn't stand out from the page color.
+  mixer[kColorOmniboxIconBackground] = {bg};
+  mixer[kColorOmniboxIconBackgroundTonal] = {bg};
   mixer[kColorOmniboxActionIconInactive] = {inactive};
   mixer[kColorOmniboxIconHover] = {hover};
   mixer[kColorOmniboxIconPressed] = {ripple};

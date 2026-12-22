@@ -22,9 +22,9 @@ class CopyUrlButton : public views::ImageButton {
   CopyUrlButton& operator=(const CopyUrlButton&) = delete;
   ~CopyUrlButton() override;
 
-  // Shows the button for a page with an address worth copying, while the user
-  // isn't typing in the location bar.
-  void Update(const GURL& url, bool editing);
+  // Shows the button for a page with an address worth copying, while the
+  // pointer is over the location bar and the user isn't typing in it.
+  void Update(const GURL& url, bool editing, bool hovered);
 
   // views::ImageButton:
   void OnThemeChanged() override;
