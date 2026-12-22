@@ -124,7 +124,48 @@
  LocationBarView::LocationBarView(BrowserWindowInterface* browser,
                                   Profile* profile,
                                   CommandUpdater* command_updater,
-@@ -338,6 +370,9 @@
+@@ -267,38 +299,8 @@
+       });
+   set_suppress_default_focus_handling();
+   if (!is_popup_mode_) {
+-    views::FocusRing::Install(this);
+-    views::FocusRing::Get(this)->SetHasFocusPredicate(
+-        base::BindRepeating([](const View* view) {
+-          const auto* v = views::AsViewClass<LocationBarView>(view);
+-          CHECK(v);
+-
+-          // The predicate might be called before LocationBarView is fully
+-          // initialized (e.g. during view hierarchy construction or focus ring
+-          // installation). GetOmniboxController() or its edit_model() might be
+-          // null at this stage.
+-          if (!v->is_initialized_) {
+-            return false;
+-          }
+-
+-          // Show focus ring when the Omnibox is visibly focused and either the
+-          // popup is closed or it's the full WebUI popup, which keeps the
+-          // focused look (see `ShouldUsePopupOpenAppearance()`). Under the full
+-          // popup, the native ring only fills in until the popup's web content
+-          // completes its first paint, since the popup is see-through until
+-          // then. From then on the popup shows focus itself.
+-          const bool full_popup_completed_first_paint =
+-              v->is_full_webui_omnibox_ &&
+-              v->GetOmniboxController()->popup_state_manager()->popup_state() ==
+-                  OmniboxPopupState::kFull &&
+-              v->omnibox_popup_view_ && v->omnibox_popup_view_->popup_host() &&
+-              v->omnibox_popup_view_->popup_host()
+-                  ->CompletedFirstVisuallyNonEmptyPaint();
+-          return v->GetOmniboxController()->edit_model()->is_caret_visible() &&
+-                 !v->ShouldUsePopupOpenAppearance() &&
+-                 !full_popup_completed_first_paint;
+-        }));
+-    views::FocusRing::Get(this)->SetOutsetFocusRingDisabled(true);
++    // Rime: no focus ring. The focused address bar is set apart by its
++    // background alone.
+ 
+     // Same radius as the location bar.
+     views::InstallRoundRectHighlightPathGenerator(
+@@ -338,6 +340,9 @@
  }
  
  void LocationBarView::Init() {
@@ -134,7 +175,7 @@
    TRACE_EVENT0("omnibox", "LocationBarView::Init");
    static bool has_logged_startup_to_init = false;
    if (!has_logged_startup_to_init) {
-@@ -2096,6 +2131,12 @@
+@@ -2096,6 +2101,12 @@
    OnOmniboxHovered(true);
  }
  
@@ -147,7 +188,7 @@
  void LocationBarView::OnMouseExited(const ui::MouseEvent& event) {
    OnOmniboxHovered(false);
  }
-@@ -2497,6 +2538,7 @@
+@@ -2497,6 +2508,7 @@
  }
  
  void LocationBarView::UpdateCopyUrlButton() {
@@ -155,7 +196,7 @@
    if (!copy_url_button_) {
      return;
    }
-@@ -2504,12 +2546,44 @@
+@@ -2504,12 +2516,44 @@
    copy_url_button_->Update(
        GetLocationBarModel()->GetURL(),
        /*editing=*/(omnibox_view_ && omnibox_view_->HasFocus()) ||
@@ -201,7 +242,7 @@
  bool LocationBarView::IsFullWebUiOmniboxReady() const {
    return is_full_webui_omnibox_ && omnibox_popup_view_ &&
           omnibox_popup_view_->IsPopupHandlerReady();
-@@ -2524,6 +2598,7 @@
+@@ -2524,6 +2568,7 @@
    } else {
      hover_animation_.Hide();
    }
