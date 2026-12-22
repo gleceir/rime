@@ -3,9 +3,14 @@
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
 """Renders Rime's branding from resources/branding into rime/resources.
 
-app_icon.svg, the mark on its rounded square, gives the app, document and
-Start tile icons and the full-color logos. logo.svg, the mark on its own, gives
+app-icon.svg, the mark on its navy rounded square, gives the app, document and
+Start tile icons and the full-color logos. app-icon-flat.svg, the same icon in
+flat colors, gives the color vector icon. logo.svg, the mark on its own, gives
 the monochrome logos, the browser's vector icons and the favicons.
+
+The mark is drawn as polygons with a thick round-joined stroke. Chromium's
+vector icons can't stroke, so the stroke is turned into the outline it draws:
+each polygon grown by half the stroke width, with an arc at each corner.
 
 Every bitmap is rasterized from the SVGs at its final pixel size, by a headless
 Chromium, instead of being scaled down from one large image, so small icons
@@ -29,7 +34,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 BRANDING = ROOT / 'resources' / 'branding'
-APP_ICON_SVG = BRANDING / 'app_icon.svg'
+APP_ICON_SVG = BRANDING / 'app-icon.svg'
+FLAT_ICON_SVG = BRANDING / 'app-icon-flat.svg'
 LOGO_SVG = BRANDING / 'logo.svg'
 OUT = ROOT / 'rime' / 'resources'
 HELIUM_BRANDING = ROOT / 'helium-chromium' / 'resources' / 'branding'
@@ -45,51 +51,95 @@ MONO_GREY = '#3C4044'
 
 
 def _paths(parent):
-    """The (fill, d) of each <path> directly in `parent`."""
-    return [(path.get('fill'), path.get('d')) for path in parent.findall(f'{SVG_NS}path')]
+    """The <path> elements directly in `parent`."""
+    return parent.findall(f'{SVG_NS}path')
 
 
 def _viewbox(root):
     return [float(v) for v in root.get('viewBox').replace(',', ' ').split()]
 
 
+def _polygons(d):
+    """The polygons of path data made only of M, L and Z."""
+    polygons = []
+    for part in re.findall(r'M[^M]*', d.strip()):
+        assert re.fullmatch(r'M[\d.\s,L-]*Z\s*', part), 'the mark is expected to be polygons'
+        numbers = [float(n) for n in re.findall(r'-?[\d.]+', part)]
+        polygons.append(list(zip(numbers[::2], numbers[1::2])))
+    return polygons
+
+
+def _grown(polygon, r):
+    """SVG path data for a convex polygon grown by `r` with round corners, which
+    is what a fill and a round-joined stroke `2r` wide draw together. Every
+    outline runs clockwise, so they join under the nonzero fill rule."""
+    area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in
+               zip(polygon, polygon[1:] + polygon[:1]))
+    if area < 0:
+        polygon = polygon[::-1]
+    n = len(polygon)
+    normals = []
+    for i in range(n):
+        (x0, y0), (x1, y1) = polygon[i], polygon[(i + 1) % n]
+        length = math.hypot(x1 - x0, y1 - y0)
+        normals.append(((y1 - y0) / length, (x0 - x1) / length))
+    f = lambda v: f'{v:.2f}'
+    out = []
+    for i in range(n):
+        (x0, y0), (x1, y1) = polygon[i], polygon[(i + 1) % n]
+        nx, ny = normals[i]
+        mx, my = normals[(i + 1) % n]
+        if i == 0:
+            out.append(f'M{f(x0 + r * nx)} {f(y0 + r * ny)}')
+        out.append(f'L{f(x1 + r * nx)} {f(y1 + r * ny)}')
+        out.append(f'A{f(r)} {f(r)} 0 0 1 {f(x1 + r * mx)} {f(y1 + r * my)}')
+    return ''.join(out) + 'Z'
+
+
+def _drawing(svg_file):
+    """The file's SVG without its <metadata>."""
+    text = svg_file.read_text(encoding='utf-8')
+    text = re.sub(r'<metadata>.*?</metadata>', '', text, flags=re.S)
+    return re.sub(r'\s*xmlns:c2pa="[^"]*"', '', text).strip()
+
+
 class Logo:
-    """The mark from logo.svg, and the tile and placed mark from app_icon.svg.
+    """The mark from logo.svg, and the icons from app-icon.svg and
+    app-icon-flat.svg.
 
     Only the drawing is read: the files' <metadata> is left out of everything
     rendered from them."""
 
-    def __init__(self, logo_svg, app_svg):
+    def __init__(self, logo_svg, app_svg, flat_svg):
         logo = ET.parse(logo_svg).getroot()
         x, y, w, h = _viewbox(logo)
         assert (x, y, w, h) == (0, 0, w, w), 'logo.svg is expected to be square'
-        self.mark_box = w
-        self.mark_color = _paths(logo)[0][0]
-        self.mark_ds = [d for _, d in _paths(logo)]
-        # The square around the mark's center that just holds it, for logos
-        # that fill their canvas.
-        xs, ys = [], []
-        for d in self.mark_ds:
-            for command in path_to_icon(d, lambda p: p):
-                xs += command[1::2][-1:] if command[0] != 'CLOSE' else []
-                ys += command[2::2][-1:] if command[0] != 'CLOSE' else []
-        half = max(max(xs) - w / 2, w / 2 - min(xs), max(ys) - w / 2, w / 2 - min(ys))
+        self.size = w
+        path, = _paths(logo)
+        assert path.get('stroke-linejoin') == 'round'
+        self.mark_color = path.get('fill')
+        radius = float(path.get('stroke-width', 0)) / 2
+        polygons = _polygons(path.get('d'))
+        self.mark_ds = [_grown(polygon, radius) for polygon in polygons]
+        # The square around the canvas's center that just holds the mark, for
+        # logos that fill their canvas.
+        c = w / 2
+        half = max(abs(v - c) + radius for polygon in polygons for p in polygon for v in p)
         self.mark_half = math.ceil(half)
 
-        app = ET.parse(app_svg).getroot()
-        x, y, w, h = _viewbox(app)
-        assert (x, y, w) == (0, 0, h), 'app_icon.svg is expected to be square'
-        self.size = w
-        (self.tile_color, self.tile_d), = _paths(app)
-        group = app.find(f'{SVG_NS}g')
-        match = re.fullmatch(r'translate\(([\d.]+)[ ,]+([\d.]+)\)\s*scale\(([\d.]+)\)',
-                             group.get('transform').strip())
-        tx, ty, scale = (float(v) for v in match.groups())
-        assert tx == ty, 'the mark is expected to be centered'
-        self.glyph_offset, self.glyph_scale = tx, scale
-        self.glyph_color = _paths(group)[0][0]
-        assert [d for _, d in _paths(group)] == self.mark_ds, \
-            'app_icon.svg is expected to hold the same mark as logo.svg'
+        self.app_svg = _drawing(app_svg)
+        assert _viewbox(ET.fromstring(self.app_svg)) == [0, 0, w, w], \
+            'app-icon.svg is expected to have the same canvas as logo.svg'
+        assert path.get('d') in self.app_svg, \
+            'app-icon.svg is expected to hold the same mark as logo.svg'
+
+        flat = ET.parse(flat_svg).getroot()
+        assert _viewbox(flat) == [0, 0, w, w]
+        tile, glyph = _paths(flat)
+        assert glyph.get('d') == path.get('d'), \
+            'app-icon-flat.svg is expected to hold the same mark as logo.svg'
+        self.tile_color, self.tile_d = tile.get('fill'), tile.get('d')
+        self.glyph_color = glyph.get('fill')
 
     def _mark(self, fill):
         paths = ''.join(f'<path d="{d}"/>' for d in self.mark_ds)
@@ -99,14 +149,12 @@ class Logo:
         """The app icon, with `margin` of its size added around it."""
         pad = self.size * margin
         box = self.size + 2 * pad
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-pad} {-pad} '
-                f'{box} {box}"><path fill="{self.tile_color}" d="{self.tile_d}"/>'
-                f'<g transform="translate({self.glyph_offset} {self.glyph_offset}) '
-                f'scale({self.glyph_scale})">{self._mark(self.glyph_color)}</g></svg>')
+        return re.sub(r'viewBox="[^"]*"', f'viewBox="{-pad:g} {-pad:g} {box:g} {box:g}"',
+                      self.app_svg, count=1)
 
     def mark_box_str(self):
         """The viewBox of the square that just holds the mark."""
-        c, r = self.mark_box / 2, self.mark_half
+        c, r = self.size / 2, self.mark_half
         return f'{c - r:g} {c - r:g} {2 * r:g} {2 * r:g}'
 
     def glyph_svg(self, fill=None):
@@ -116,8 +164,28 @@ class Logo:
 
     def logo_svg(self):
         """The mark as logo.svg draws it, in its own margin."""
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.mark_box:g} '
-                f'{self.mark_box:g}">{self._mark(self.mark_color)}</svg>')
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.size:g} '
+                f'{self.size:g}">{self._mark(self.mark_color)}</svg>')
+
+    def small_d(self, box=100):
+        """The mark's outline scaled so its square fills 0 to `box`, for inlining."""
+        low = self.size / 2 - self.mark_half
+        s = box / (2 * self.mark_half)
+        def scaled(d):
+            out = []
+            for command in path_to_icon(d, lambda p: ((p[0] - low) * s, (p[1] - low) * s)):
+                f = lambda v: f'{v:.2f}'.rstrip('0').rstrip('.')
+                if command[0] == 'MOVE_TO':
+                    out.append(f'M{f(command[1])} {f(command[2])}')
+                elif command[0] == 'LINE_TO':
+                    out.append(f'L{f(command[1])} {f(command[2])}')
+                elif command[0] == 'ARC_TO':
+                    rx, ry, angle, large, sweep, x, y = command[1:]
+                    out.append(f'A{f(rx)} {f(ry)} {angle:g} {large} {sweep} {f(x)} {f(y)}')
+                else:
+                    out.append('Z')
+            return ''.join(out)
+        return ''.join(scaled(d) for d in self.mark_ds)
 
 
 def rasterize(chrome, jobs):
@@ -243,6 +311,8 @@ def write_icon(path, canvas, paths):
             lines.append('NEW_PATH,')
         if argb:
             lines.append('PATH_COLOR_ARGB, ' + ', '.join(f'0x{c:02X}' for c in argb) + ',')
+        # The mark's outlines overlap, which the default even-odd rule would cut out.
+        lines.append('FILL_RULE_NONZERO,')
         for command in commands:
             lines.append(', '.join([command[0], *(_fmt(v) for v in command[1:])]) + ',')
     lines[-1] = lines[-1].rstrip(',')
@@ -298,10 +368,10 @@ def main():
     parser.add_argument('--chrome', type=Path, default=DEFAULT_CHROME)
     args = parser.parse_args()
 
-    logo = Logo(LOGO_SVG, APP_ICON_SVG)
+    logo = Logo(LOGO_SVG, APP_ICON_SVG, FLAT_ICON_SVG)
 
     app = logo.color_svg(APP_MARGIN)
-    flat = logo.color_svg()
+    full = logo.color_svg()
     # Windows Start tiles show the logo small on a colored square.
     tile = logo.color_svg(margin=0.75)
     mark = logo.logo_svg()
@@ -312,7 +382,7 @@ def main():
     for size in ICO_SIZES:
         jobs[f'ico/app_{size}.png'] = (app, size, size)
     jobs['raw.png'] = (app, 1024, 1024)
-    jobs['document_source.png'] = (flat, 512, 512)
+    jobs['document_source.png'] = (full, 512, 512)
     jobs['favicon_product_16.png'] = (logo.glyph_svg(), 16, 16)
     jobs['favicon_product_32.png'] = (logo.glyph_svg(), 32, 32)
     jobs['onboarding_favicon.png'] = (mark, 128, 128)
@@ -361,17 +431,16 @@ def main():
             name = f'product_logo{suffix}{helium_suffix}.png'
             save(name, images[name])
 
-    (generated / 'product_logo.svg').write_bytes((flat + '\n').encode())
+    (generated / 'product_logo.svg').write_bytes((full + '\n').encode())
 
     # Vector icons. The monochrome one fills a 56 unit canvas like Helium's,
     # and takes its color from where it's drawn.
-    low = logo.mark_box / 2 - logo.mark_half
+    low = logo.size / 2 - logo.mark_half
     s = 54 / (2 * logo.mark_half)
     mono = [(None, [c for d in logo.mark_ds for c in path_to_icon(
         d, lambda p: ((p[0] - low) * s + 1, (p[1] - low) * s + 1))])]
     write_icon(generated / 'product_logo.icon', 56, mono)
     k = 256 / logo.size
-    o, g = logo.glyph_offset, logo.glyph_scale
 
     def argb(color):
         return (0xFF, *(int(color[i:i + 2], 16) for i in (1, 3, 5)))
@@ -379,10 +448,13 @@ def main():
     color = [
         (argb(logo.tile_color), path_to_icon(logo.tile_d, lambda p: (p[0] * k, p[1] * k))),
         (argb(logo.glyph_color), [c for d in logo.mark_ds for c in path_to_icon(
-            d, lambda p: ((o + p[0] * g) * k, (o + p[1] * g) * k))]),
+            d, lambda p: (p[0] * k, p[1] * k))]),
     ]
     write_icon(generated / 'product_logo_color.icon', 256, color)
 
+    print('Inline mark for RimeLogo.svelte, branding.patch and new-tab-page.patch '
+          '(viewBox 0 0 100 100):')
+    print(logo.small_d())
     print(f'Wrote {sum(1 for _ in generated.rglob("*") if _.is_file())} files to {generated}')
 
 
