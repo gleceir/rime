@@ -19,6 +19,15 @@ inline constexpr char kPeekEnabled[] = "rime.peek_enabled";
 // Glance, Alt by default.
 inline constexpr char kPeekTrigger[] = "rime.peek_trigger";
 
+// Whether the expanded sidebar lists closed tab groups, which stay saved, at
+// its foot so they can be reopened. On by default.
+inline constexpr char kSavedGroupsShelfEnabled[] =
+    "rime.saved_groups_shelf_enabled";
+
+// Whether the user folded that list away under its header. Off by default.
+inline constexpr char kSavedGroupsShelfCollapsed[] =
+    "rime.saved_groups_shelf_collapsed";
+
 // Values of kPeekTrigger. Stored in prefs: don't renumber.
 enum class PeekTrigger {
   kAlt = 0,

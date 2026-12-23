@@ -1,0 +1,57 @@
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -424,6 +424,9 @@
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[prefs::kHoverCardMemoryUsageEnabled] =
+       settings_api::PrefType::kBoolean;
++  // Rime: the saved groups shelf in the sidebar.
++  (*s_allowlist)[rime::prefs::kSavedGroupsShelfEnabled] =
++      settings_api::PrefType::kBoolean;
+ 
+   // On startup.
+   (*s_allowlist)[::prefs::kRestoreOnStartup] = settings_api::PrefType::kNumber;
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -171,6 +171,11 @@
+       rime::prefs::kPeekTrigger,
+       static_cast<int>(rime::prefs::PeekTrigger::kAlt));
+ 
++  // Rime: closed tab groups at the foot of the sidebar.
++  registry->RegisterBooleanPref(rime::prefs::kSavedGroupsShelfEnabled, true);
++  registry->RegisterBooleanPref(rime::prefs::kSavedGroupsShelfCollapsed,
++                                false);
++
+   registry->RegisterBooleanPref(prefs::kHomePageIsNewTabPage, true,
+                                 pref_registration_flags);
+   registry->RegisterBooleanPref(prefs::kShowHomeButton, false,
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -569,6 +569,7 @@
+     "//chrome/browser/ui/tabs:tab_strip",
+     "//chrome/browser/ui/views/animations",
+     "//chrome/browser/ui/views/tabs/common:impl",
++    "//chrome/browser/ui/views/rime:saved_groups_shelf",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
+     "//chrome/browser/ui/views/tabs/organizer",
+     "//chrome/browser/ui/web_applications",
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -44,6 +44,7 @@
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/shadow_frame_view.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
++#include "chrome/browser/ui/views/rime/saved_groups_shelf.h"
+ #include "chrome/browser/ui/views/rime/sidebar_header_view.h"
+ #include "chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/common/root_tab_collection_node.h"
+@@ -189,6 +190,10 @@
+       gfx::Insets::TLBR(kBottomContainerGap, region_horizontal_padding,
+                         0, region_horizontal_padding));
+ 
++  // Rime: closed tab groups, kept to reopen, at the foot of the sidebar.
++  content_area_view_->AddChildView(rime::CreateSavedGroupsShelf(
++      browser_view->browser(), state_controller_));
++
+   gemini_button_ =
+       content_area_view_->AddChildView(std::make_unique<views::View>());
+ 

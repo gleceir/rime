@@ -3,6 +3,8 @@
 
 #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
 
+#include <algorithm>
+
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/helium/helium_layout_state_controller.h"
@@ -72,6 +74,14 @@ void PagePanelBorderView::SetDividerBounds(const gfx::Rect& divider_bounds) {
   SchedulePaint();
 }
 
+void PagePanelBorderView::SetSplitCardBottom(std::optional<int> bottom) {
+  if (split_card_bottom_ == bottom) {
+    return;
+  }
+  split_card_bottom_ = bottom;
+  SchedulePaint();
+}
+
 void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
   const ui::ColorProvider* const color_provider = GetColorProvider();
   if (!color_provider) {
@@ -81,9 +91,18 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
       color_provider->GetColor(ui::kColorSysStateHoverOnSubtle);
   const SkColor panel_color = color_provider->GetColor(kColorToolbar);
 
-  const gfx::RectF outer(GetLocalBounds());
-  gfx::RectF inner = outer;
+  gfx::RectF inner(GetLocalBounds());
   inner.Inset(kPagePanelBorderThickness);
+  if (split_card_bottom_.has_value()) {
+    // With nothing of the card left above the split pages, as when the
+    // toolbar heads one of the pages, there is no card to paint.
+    if (*split_card_bottom_ <= inner.y()) {
+      return;
+    }
+    inner.set_height(*split_card_bottom_ - inner.y());
+  }
+  gfx::RectF outer = inner;
+  outer.Outset(kPagePanelBorderThickness);
   const SkRRect outer_rrect = SkRRect::MakeRectXY(
       gfx::RectFToSkRect(outer),
       kPagePanelCornerRadius + kPagePanelBorderThickness,
@@ -96,9 +115,9 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
   flags.setAntiAlias(true);
   flags.setStyle(cc::PaintFlags::kFill_Style);
 
-  // The panel's own color underneath it, so the divider and the gaps in split
-  // view read against the toolbar rather than the window material. The new
-  // tab page darkens the material instead and has no divider.
+  // The panel's own color underneath it, so the divider reads against the
+  // toolbar rather than the window material. The new tab page darkens the
+  // material instead and has no divider.
   const bool glass = IsGlassPage(GetWidget());
   flags.setColor(glass ? GetGlassPageTint(color_utils::IsDark(panel_color))
                        : panel_color);
@@ -108,7 +127,10 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
   flags.setColor(border_color);
   canvas->sk_canvas()->drawDRRect(outer_rrect, inner_rrect, flags);
 
-  if (!glass && !divider_bounds_.IsEmpty()) {
+  // In split view the divider can be the card's bottom edge, where the
+  // outline already runs.
+  if (!glass && !divider_bounds_.IsEmpty() &&
+      divider_bounds_.bottom() <= inner.bottom()) {
     // A faint line of the toolbar's own contrast color, so it shows on a
     // toolbar in the page's color too. About half the outline's strength, as
     // in Aside.

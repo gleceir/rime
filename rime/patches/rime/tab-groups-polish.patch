@@ -1,0 +1,57 @@
+--- a/chrome/browser/ui/tabs/existing_tab_group_sub_menu_model.cc
++++ b/chrome/browser/ui/tabs/existing_tab_group_sub_menu_model.cc
+@@ -39,6 +39,7 @@
+ #include "ui/base/models/image_model.h"
+ #include "ui/base/models/list_selection_model.h"
+ #include "ui/base/ui_base_features.h"
++#include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/image/canvas_image_source.h"
+@@ -48,6 +49,7 @@
+ 
+ namespace {
+ constexpr int kIconSize = 14;
++constexpr int kNewGroupIconSize = 16;
+ 
+ 
+ }  // anonymous namespace
+@@ -99,6 +101,12 @@
+   }
+ 
+   Build(IDS_TAB_CXMENU_SUBMENU_NEW_GROUP, menu_item_infos);
++  // Rime: a plus beside "New group", so that its label lines up with the
++  // groups' beside their dots instead of floating in the empty icon column.
++  if (!menu_item_infos.empty()) {
++    SetIcon(0, ui::ImageModel::FromVectorIcon(kAddIcon, ui::kColorMenuIcon,
++                                              kNewGroupIconSize));
++  }
+ }
+ 
+ ExistingTabGroupSubMenuModel::ExistingTabGroupSubMenuModel(
+--- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
+@@ -670,6 +670,10 @@
+         IDS_TAB_GROUP_HEADER_EPHEMERAL_TAB_COUNT, tab_count));
+     UpdateAccessibleName();
+   }
++  UpdateRimeStyle();
++  if (rime_preview_) {
++    rime_preview_->OnGroupChanged();
++  }
+ }
+ 
+ void TabGroupHeaderView::SetFocusAnimationState(
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+@@ -354,6 +354,10 @@
+ }
+ 
+ void TabGroupView::OnTabCountChanged() {
++  // Rime: the header shows any group's tab count, not only ephemeral ones'.
++  if (IsValid() && group_header_ && !GetTabGroup().is_ephemeral()) {
++    group_header_->OnTabCountChanged();
++  }
+   if (!IsValid() || !GetTabGroup().is_ephemeral()) {
+     return;
+   }

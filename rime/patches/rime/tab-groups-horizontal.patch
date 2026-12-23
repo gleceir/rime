@@ -1,0 +1,250 @@
+--- a/chrome/browser/ui/views/tabs/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/BUILD.gn
+@@ -82,6 +82,8 @@
+ 
+ source_set("tab_group_impl") {
+   sources = [
++    "//chrome/browser/ui/views/rime/tab_group_horizontal_style.cc",
++    "//chrome/browser/ui/views/rime/tab_group_horizontal_style.h",
+     "tab_group_header.cc",
+     "tab_group_highlight.cc",
+     "tab_group_style_views.cc",
+--- a/chrome/browser/ui/views/tabs/tab_group_header.cc
++++ b/chrome/browser/ui/views/tabs/tab_group_header.cc
+@@ -33,6 +33,8 @@
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/views/rime/tab_group_horizontal_style.h"
++#include "chrome/browser/ui/views/rime/tab_group_preview_bubble.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_style.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_unfocus_button.h"
+ #include "chrome/browser/ui/views/tabs/groups/tab_group_accessibility.h"
+@@ -266,6 +268,7 @@
+   GetViewAccessibility().SetIsEditable(true);
+   title_chip_->GetViewAccessibility().SetRole(ax::mojom::Role::kTabList);
+   title_chip_->GetViewAccessibility().SetIsEditable(true);
++  InitRimeStyle();
+ }
+ 
+ bool TabGroupHeader::OnKeyPressed(const ui::KeyEvent& event) {
+@@ -315,6 +318,7 @@
+   }
+ 
+   tab_slot_controller_->UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
++  HideRimePreview();
+ 
+   // Allow a right click from touch to drag, which corresponds to a long click.
+   if (event.IsOnlyLeftMouseButton() ||
+@@ -367,6 +371,7 @@
+ 
+ void TabGroupHeader::OnMouseExited(const ui::MouseEvent& event) {
+   is_title_chip_hovered_ = false;
++  OnRimeHoverChanged();
+   if (unfocus_chip_->GetVisible() &&
+       GetMirroredXInView(event.x()) < title_chip_->x()) {
+     tab_slot_controller_->UpdateHoverCard(nullptr, HoverCardUpdateType::kHover);
+@@ -375,6 +380,7 @@
+ 
+ void TabGroupHeader::OnGestureEvent(ui::GestureEvent* event) {
+   tab_slot_controller_->UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
++  HideRimePreview();
+   switch (event->type()) {
+     case ui::EventType::kGestureTap:
+       if (tab_slot_controller_->GetFocusedGroup() != group()) {
+@@ -476,7 +482,7 @@
+ void TabGroupHeader::OnGroupContentsChanged() {
+   UpdateAccessibleName();
+   TabGroup* tab_group = tab_slot_controller_->GetTabGroup(group().value());
+-  if (tab_group && tab_group->is_ephemeral()) {
++  if (tab_group && (tab_group->is_ephemeral() || UseRimeStyle())) {
+     VisualsChanged();
+   }
+ }
+@@ -490,6 +496,7 @@
+   if (editor_bubble_tracker_.is_open()) {
+     return;
+   }
++  HideRimePreview();
+ 
+   // When the context menu is triggered via keyboard, the keyboard event
+   // propagates to the textfield inside the Editor Bubble. In those cases, we
+@@ -524,7 +531,8 @@
+ }
+ 
+ void TabGroupHeader::OnViewFocused(views::View* observed_view) {
+-  tab_slot_controller_->UpdateHoverCard(this, HoverCardUpdateType::kFocus);
++  tab_slot_controller_->UpdateHoverCard(GetRimeHoverCardTarget(),
++                                        HoverCardUpdateType::kFocus);
+ }
+ 
+ void TabGroupHeader::OnViewBlurred(views::View* observed_view) {
+@@ -607,7 +615,9 @@
+   UpdateTitleView();
+   UpdateSyncIconView();
+   UpdateAttentionIndicatorView();
+-  if (group_title_.empty()) {
++  if (UpdateRimeChip()) {
++    // The chip has the sidebar's look.
++  } else if (group_title_.empty()) {
+     CreateHeaderWithoutTitle();
+   } else {
+     CreateHeaderWithTitle();
+@@ -651,6 +661,9 @@
+ }
+ 
+ int TabGroupHeader::GetDesiredWidth() const {
++  if (UseRimeStyle()) {
++    return GetRimeDesiredWidth();
++  }
+   const int overlap_margin = group_style_->GetTabGroupViewOverlap() * 2;
+   const int extra_padding = 8;
+   return overlap_margin + extra_padding + GetUnfocusChipWidthWithGap() +
+@@ -976,7 +989,9 @@
+     return;
+   }
+   is_title_chip_hovered_ = true;
+-  tab_slot_controller_->UpdateHoverCard(this, HoverCardUpdateType::kHover);
++  OnRimeHoverChanged();
++  tab_slot_controller_->UpdateHoverCard(GetRimeHoverCardTarget(),
++                                        HoverCardUpdateType::kHover);
+ }
+ 
+ BEGIN_METADATA(TabGroupHeader)
+--- a/chrome/browser/ui/views/tabs/tab_group_header.h
++++ b/chrome/browser/ui/views/tabs/tab_group_header.h
+@@ -29,6 +29,11 @@
+ 
+ class TabSlotController;
+ class TabGroupStyleViews;
++
++namespace rime {
++class HorizontalTabGroupHeaderRimeStyle;
++class TabGroupPreviewController;
++}  // namespace rime
+ struct TabSizeInfo;
+ class TabStyle;
+ 
+@@ -115,6 +120,10 @@
+   // Returns whether the attention indicator should be shown.
+   bool ShouldShowAttentionIndicator() const;
+ 
++  // Rime: whether the header has the sidebar's look. Defined, with the other
++  // hooks, in chrome/browser/ui/views/rime/tab_group_horizontal_style.cc.
++  bool UseRimeStyle() const;
++
+   // Returns the title text for testing.
+   std::u16string_view GetTitleTextForTesting() const;
+ 
+@@ -159,6 +168,13 @@
+   int GetUnfocusChipWidthWithGap() const;
+   void MaybeUpdateHoverStatus(const ui::MouseEvent& event);
+ 
++  void InitRimeStyle();
++  bool UpdateRimeChip(bool group_changed = true);
++  void OnRimeHoverChanged();
++  void HideRimePreview();
++  int GetRimeDesiredWidth() const;
++  HoverCardAnchorTarget* GetRimeHoverCardTarget();
++
+   const raw_ref<TabSlotController> tab_slot_controller_;
+ 
+   // The button rendered before the title chip when a tab group is focused to
+@@ -212,6 +228,9 @@
+   base::CallbackListSubscription tab_group_data_observer_subscription_;
+   base::ScopedObservation<views::View, views::ViewObserver>
+       title_chip_observation_{this};
++
++  std::unique_ptr<rime::HorizontalTabGroupHeaderRimeStyle> rime_style_;
++  std::unique_ptr<rime::TabGroupPreviewController> rime_preview_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_TAB_GROUP_HEADER_H_
+--- a/chrome/browser/ui/views/tabs/tab_group_underline.cc
++++ b/chrome/browser/ui/views/tabs/tab_group_underline.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/tab_group_underline.h"
+ 
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/views/rime/tab_group_horizontal_style.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_style.h"
+ #include "chrome/browser/ui/views/tabs/tab.h"
+ #include "chrome/browser/ui/views/tabs/tab_group_header.h"
+@@ -29,7 +30,10 @@
+ TabGroupUnderline::TabGroupUnderline(TabGroupViews* tab_group_views,
+                                      const tab_groups::TabGroupId& group,
+                                      const TabGroupStyleViews& style)
+-    : tab_group_views_(tab_group_views), group_(group), style_(style) {}
++    : tab_group_views_(tab_group_views), group_(group), style_(style) {
++  // Only decoration: let clicks reach the header and tabs it lies under.
++  SetCanProcessEventsWithinSubtree(false);
++}
+ 
+ void TabGroupUnderline::UpdateBounds(const views::View* const leading_view,
+                                      const views::View* const trailing_view) {
+@@ -40,7 +44,10 @@
+   }
+ 
+   const gfx::Rect tab_group_underline_bounds =
+-      CalculateTabGroupUnderlineBounds(this, leading_view, trailing_view);
++      IsRimeCard() ? rime::GetHorizontalTabGroupCardBounds(this, leading_view,
++                                                           trailing_view)
++                   : CalculateTabGroupUnderlineBounds(this, leading_view,
++                                                      trailing_view);
+ 
+   // The width may be zero if the group underline and header are initialized at
+   // the same time, as with tab restore. In this case, don't show the underline.
+@@ -59,6 +66,11 @@
+ }
+ 
+ void TabGroupUnderline::OnPaint(gfx::Canvas* canvas) {
++  if (IsRimeCard()) {
++    rime::PaintHorizontalTabGroupCard(canvas, this,
++                                      tab_group_views_->GetGroupColor());
++    return;
++  }
+   SkPath path = style_->GetUnderlinePath(GetLocalBounds());
+   cc::PaintFlags flags;
+   flags.setAntiAlias(true);
+--- a/chrome/browser/ui/views/tabs/tab_group_underline.h
++++ b/chrome/browser/ui/views/tabs/tab_group_underline.h
+@@ -42,6 +42,10 @@
+   // setting the visibility.
+   void MaybeSetVisible(bool visible);
+ 
++  // Rime: whether this paints the card behind an expanded group, below the
++  // tabs, in place of the underline.
++  bool IsRimeCard() const;
++
+   // views::View:
+   void OnPaint(gfx::Canvas* canvas) override;
+ 
+--- a/chrome/browser/ui/views/tabs/tab_group_views.cc
++++ b/chrome/browser/ui/views/tabs/tab_group_views.cc
+@@ -96,6 +96,12 @@
+ 
+   highlight_->UpdateBounds(leading_dragged_group_view,
+                            trailing_dragged_group_view);
++
++  // Rime's cards are translucent, so don't paint the dragged views' card over
++  // the one that already reaches under them.
++  if (underline_->GetVisible() && underline_->IsRimeCard()) {
++    drag_underline_->SetVisible(false);
++  }
+ }
+ 
+ void TabGroupViews::OnGroupVisualsChanged() {
+--- a/chrome/browser/ui/views/tabs/z_orderable_tab_container_element.cc
++++ b/chrome/browser/ui/views/tabs/z_orderable_tab_container_element.cc
+@@ -51,8 +51,9 @@
+     z_value |= kActiveTab;
+   }
+ 
+-  // Group headers and underlines are painted above non-active tabs.
+-  if (header || underline) {
++  // Group headers and underlines are painted above non-active tabs. A group's
++  // card is painted below everything, like highlights.
++  if (header || (underline && !underline->IsRimeCard())) {
+     z_value |= kGroupView;
+   }
+ 

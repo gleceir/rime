@@ -1,0 +1,829 @@
+--- a/chrome/browser/resources/tab_search/split_new_tab_page.html
++++ b/chrome/browser/resources/tab_search/split_new_tab_page.html
+@@ -12,6 +12,14 @@
+       height: 100%;
+       margin: 0;
+     }
++
++    /* Rime: a neutral page in the light theme, rather than a blue-grey. */
++    @media (prefers-color-scheme: light) {
++      html,
++      body {
++        background-color: rgb(250 250 250);
++      }
++    }
+   </style>
+ </head>
+ <body>
+--- a/chrome/browser/resources/tab_search/split_view/app.css
++++ b/chrome/browser/resources/tab_search/split_view/app.css
+@@ -9,72 +9,92 @@
+  * #include=mwb-shared-style-lit
+  * #css_wrapper_metadata_end */
+ 
++/* Rime: the picker looks like the new tab page's search box with its
++ * suggestions open: a box with a faint fill and outline, and 44 pixel rows
++ * inset from its sides, the hovered and selected ones a rounded tint with no
++ * bar beside them, addresses in Rime's teal. */
+ :host {
++  --rime-split-box: rgb(0 0 0 / 0.03);
++  --rime-split-box-border: rgb(0 0 0 / 0.07);
++  --rime-split-text: rgb(0 0 0 / 0.88);
++  --rime-split-text-dimmed: rgb(0 0 0 / 0.5);
++  --rime-split-row-hovered: rgb(0 0 0 / 0.04);
++  --rime-split-row-selected: rgb(0 0 0 / 0.07);
++  --rime-split-url: #2a84a4;
+   display: flex;
+   flex-direction: column;
+   height: 100vh;
+ }
+ 
+-#header {
+-  display: flex;
+-  flex-direction: column;
++@media (prefers-color-scheme: dark) {
++  :host {
++    --rime-split-box: rgb(255 255 255 / 0.06);
++    --rime-split-box-border: rgb(255 255 255 / 0.08);
++    --rime-split-text: rgb(255 255 255 / 0.92);
++    --rime-split-text-dimmed: rgb(255 255 255 / 0.45);
++    --rime-split-row-hovered: rgb(255 255 255 / 0.05);
++    --rime-split-row-selected: rgb(255 255 255 / 0.09);
++    --rime-split-url: #8ec9dd;
++  }
+ }
+ 
+-picture {
+-  align-items: center;
+-  align-self: center;
++#header {
+   display: flex;
+-  height: 130px;
+-  justify-content: center;
+-  width: 130px;
+-  margin-block-end: 16px;
+-  margin-block-start: 32px;
++  flex-direction: column;
+ }
+ 
+ #closeButton {
+-  --cr-icon-button-size: 20px;
++  --cr-icon-button-fill-color: var(--rime-split-text-dimmed);
++  --cr-icon-button-hover-background-color: var(--rime-split-row-hovered);
+   --cr-icon-button-icon-size: 16px;
++  --cr-icon-button-size: 28px;
+   align-self: flex-end;
+-  margin: 24px;
++  border-radius: 8px;
++  margin: 12px;
+ }
+ 
+ .title {
+   align-self: center;
+-  text-align: center;
+-  color: var(--cr-primary-text-color);
+-  font-size: 16px;
++  color: var(--rime-split-text-dimmed);
++  font-size: 13px;
+   font-weight: 500;
+-  line-height: 24px;
+-  margin: 0 16px;
+-}
+-
+-.body {
+-  align-self: center;
+-  color: var(--cr-secondary-text-color);
+-  font-size: 14px;
+-  font-weight: 400;
+   line-height: 20px;
+-  margin: 4px 16px;
++  margin: 12vh 16px 0;
+   text-align: center;
+ }
+ 
+ .tab-list:not([hidden]) {
++  background: var(--rime-split-box);
++  border: 1px solid var(--rime-split-box-border);
++  border-radius: 12px;
++  box-sizing: border-box;
+   display: flex;
+-  max-height: calc(100% - 92px - 4 * 16px);
+-  background: var(--color-tab-search-background);
+-  border-radius: 16px;
+-  margin: 16px auto;
+-  width: calc(min(100% - 2*16px, 394px));
+-  padding: 16px 0;
++  margin: 12px auto;
++  max-height: calc(100% - 12vh - 40px - 52px - 2 * 12px);
++  padding: 6px;
++  width: calc(min(100% - 2 * 16px, 480px));
+ }
+ 
+ .scroller {
++  display: block;
+   flex: 1;
+   max-height: none;
+-  display: block;
+   overflow-x: hidden;
+   overflow-y: auto;
+-  scrollbar-gutter: stable;
++}
++
++tab-search-item {
++  --cr-primary-text-color: var(--rime-split-text);
++  --cr-secondary-text-color: var(--rime-split-url);
++  --mwb-background-color: transparent;
++  --mwb-item-height: 44px;
++  --mwb-list-item-horizontal-margin: 12px;
++  --mwb-list-item-hover-background-color: var(--rime-split-row-hovered);
++  --mwb-list-item-selected-background-color: var(--rime-split-row-selected);
++  --tab-search-favicon-background: transparent;
++  --tab-search-item-icon-container-size: 16px;
++  --tab-search-item-icon-margin: 12px;
++  border-radius: 8px;
+ }
+ 
+ .scroller::-webkit-scrollbar {
+@@ -82,5 +102,12 @@
+ }
+ 
+ .scroller::-webkit-scrollbar-thumb {
++  background-clip: content-box;
++  background-color: var(--rime-split-row-selected);
++  border: 2px solid transparent;
+   border-radius: 8px;
+ }
++
++.scroller::-webkit-scrollbar-track {
++  background: transparent;
++}
+--- a/chrome/browser/resources/tab_search/split_view/app.html.ts
++++ b/chrome/browser/resources/tab_search/split_view/app.html.ts
+@@ -23,15 +23,16 @@
+       manual-mode>
+     $i18n{splitViewCloseButtonAriaLabel}
+   </cr-tooltip>
++  <div class="title">$i18n{splitViewTitle}</div>
+ </div>
+ <div class="tab-list" ?hidden="${this.allEligibleTabs_.length === 0}">
+   <selectable-lazy-list id="splitTabsList" class="scroller"
+-      .items="${this.allEligibleTabs_}" item-size="66"
++      .items="${this.allEligibleTabs_}" item-size="44"
+       max-height="${this.minViewportHeight_}" role="listbox"
+       .template="${(item: TabData, index: number) =>
+       html`
+         <tab-search-item class="mwb-list-item selectable" hide-close-button
+-            hide-timestamp size="large" .data="${item}" data-index="${index}"
++            hide-timestamp .data="${item}" data-index="${index}"
+             @click="${this.onTabClick_}" @focus="${this.onTabFocus_}"
+             @focusout="${this.onTabFocusout_}" @keydown="${this.onTabKeydown_}"
+             role="option" aria-label="${ariaLabel(item)}" tabindex="0">
+--- a/chrome/browser/resources/tab_search/tab_search_item.css
++++ b/chrome/browser/resources/tab_search/tab_search_item.css
+@@ -178,11 +178,12 @@
+   border-radius: 8px;
+   display: flex;
+   flex-shrink: 0;
+-  height: 40px;
++  /* Rime: a page can set the tile's size, or leave the icon bare. */
++  height: var(--tab-search-item-icon-container-size, 40px);
+   justify-content: center;
+   overflow: hidden;
+   margin-inline-end: var(--tab-search-item-icon-margin, 16px);
+-  width: 40px;
++  width: var(--tab-search-item-icon-container-size, 40px);
+ }
+ 
+ :host([size=compact]) #iconContainer {
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -1790,6 +1790,7 @@
+     sources = [ "windows_caption_button.cc" ]
+     public_deps = [ ":windows_caption_button" ]
+     deps = [
++      "//chrome/browser/ui/views/rime:caption_color",
+       ":browser_frame_view_win",
+       ":browser_view_layout_params",
+       ":top_container_view",
+@@ -3321,6 +3322,10 @@
+     "//chrome/browser/ui/read_anything:views",
+     "//chrome/browser/ui/tabs:tab_strip",
+     "//chrome/browser/ui/views/new_tab_footer",
++    "//chrome/browser/ui/views/rime:split_pane_header_view",
++    "//chrome/browser/ui/views/rime:split_tray_view",
++    "//chrome/browser/ui/views/rime:split_view_style",
++    ":top_container_view",
+     "//chrome/browser/ui/views/toolbar",
+     "//chrome/common:constants",
+     "//components/prefs",
+--- a/chrome/browser/ui/views/frame/contents_container_outline.cc
++++ b/chrome/browser/ui/views/frame/contents_container_outline.cc
+@@ -125,13 +125,16 @@
+ }
+ 
+ void ContentsContainerOutline::OnPaint(gfx::Canvas* canvas) {
++  // Rime: a split page card has no outline, as in Dia: the window material
++  // and a soft shadow set it apart.
++  if (pane_card_active_.has_value()) {
++    return;
++  }
++
+   // Draw the bordering stroke.
+   cc::PaintFlags flags;
+   flags.setStrokeWidth(GetThickness(is_highlighted_));
+-  flags.setColor(pane_card_active_.has_value()
+-                     ? rime::GetSplitPaneOutlineColor(*GetColorProvider(),
+-                                                      *pane_card_active_)
+-                     : GetColorProvider()->GetColor(stroke_color_));
++  flags.setColor(GetColorProvider()->GetColor(stroke_color_));
+   flags.setStyle(cc::PaintFlags::kStroke_Style);
+   flags.setAntiAlias(true);
+ 
+--- a/chrome/browser/ui/views/frame/contents_container_view.cc
++++ b/chrome/browser/ui/views/frame/contents_container_view.cc
+@@ -237,7 +237,8 @@
+     const bool pane_card = IsPagePanelPaneCard(is_in_split, browser_view_);
+     // Reserve the stroke inside the container's existing outer margin.
+     const gfx::Insets border_insets =
+-        is_in_split && !pane_card
++        pane_card ? gfx::Insets()
++        : is_in_split
+             ? gfx::Insets(kSplitViewContentPadding +
+                           ContentsContainerOutline::kThickness)
+             : gfx::Insets(ContentsContainerOutline::kThickness);
+@@ -350,14 +351,12 @@
+     return;
+   }
+ 
+-  // Rime: a split page card has the page panel's corners all around.
++  // Rime: a split page card has the page panel's corners where the multi
++  // contents view asks for them, and square ones below a header row.
+   const bool pane_card = IsPagePanelPaneCard(is_in_split_, browser_view_);
+-  const int pane_card_radius =
+-      rime::kPagePanelCornerRadius + ContentsContainerOutline::kThickness;
+   const int frame_radius =
+-      pane_card ? pane_card_radius : GetPaddedFrameRadius();
+-  const int generic_radius =
+-      pane_card ? pane_card_radius : GetGenericFrameRadius();
++      pane_card ? rime::kPagePanelCornerRadius : GetPaddedFrameRadius();
++  const int generic_radius = pane_card ? 0 : GetGenericFrameRadius();
+ 
+   const int lower_left_radius =
+       round_bottom_left_window_corner_ ? frame_radius : generic_radius;
+@@ -371,7 +370,8 @@
+   const gfx::RoundedCornersF container_rounded_corners(
+       upper_left_radius, upper_right_radius, lower_right_radius,
+       lower_left_radius);
+-  const int inner_padding = is_in_split_ && !pane_card
++  const int inner_padding = pane_card ? 0
++                            : is_in_split_
+                                 ? kSplitViewContentPadding
+                                 : ContentsContainerOutline::kThickness;
+   const gfx::RoundedCornersF inner_rounded_corners(
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -336,6 +336,9 @@
+   gfx::Rect rime_panel_bounds;
+   gfx::Rect rime_divider_bounds;
+   gfx::RoundedCornersF rime_contents_corners;
++  // Rime: whether each split page has a header row, the toolbar heading the
++  // active one's card.
++  bool rime_pane_headers = false;
+ 
+   double vertical_tabs_top_corner() const {
+     double top_corner = vertical_tab_strip_animation.top_corner;
+@@ -1239,6 +1242,11 @@
+   // strip, so the window material shows all around it.
+   gfx::Rect rime_panel_bounds;
+   gfx::Rect rime_divider_bounds;
++  // Rime: in split view, as in Dia, the toolbar heads the active page's card
++  // and the other page gets a header row of its own, unless something else
++  // has to span the pages below the toolbar.
++  bool rime_pane_headers = false;
++  int rime_toolbar_right = 0;
+   if (horizontal_layout.rime_page_panel_card) {
+     const int margin = rime::kPagePanelMargin;
+     const gfx::Rect& window_area =
+@@ -1279,8 +1287,22 @@
+         params.InLocalCoordinates(params.visual_client_area), needs_exclusion);
+     top_container_layout.bounds =
+         GetTopContainerBoundsInParent(top_container_local_bounds, params);
+-    params.SetTop(top_container_layout.bounds.bottom());
+-    if (horizontal_layout.rime_page_panel_card &&
++    const ProposedLayout* const toolbar_layout =
++        top_container_layout.GetLayoutFor(views().toolbar);
++    rime_pane_headers =
++        horizontal_layout.rime_page_panel_card &&
++        horizontal_layout.is_split_view && !delegate().IsInfobarVisible() &&
++        toolbar_layout && toolbar_layout->visibility.value_or(false) &&
++        top_container_layout.bounds.height() > 0 &&
++        toolbar_layout->bounds.height() ==
++            top_container_layout.bounds.height();
++    if (rime_pane_headers) {
++      rime_toolbar_right =
++          top_container_layout.bounds.x() + toolbar_layout->bounds.right();
++    } else {
++      params.SetTop(top_container_layout.bounds.bottom());
++    }
++    if (horizontal_layout.rime_page_panel_card && !rime_pane_headers &&
+         top_container_layout.bounds.height() > 0) {
+       rime_divider_bounds =
+           gfx::Rect(rime_panel_bounds.x(), params.visual_client_area.y(),
+@@ -1624,7 +1646,7 @@
+     const gfx::Insets contents_insets =
+         horizontal_layout.rime_page_panel_card
+             ? gfx::Insets::TLBR(
+-                  rime::kSplitPaneGap,
++                  rime_pane_headers ? 0 : rime::kSplitPaneGap,
+                   include_leading_inset ? 0 : rime_side_panel_gap, 0,
+                   include_trailing_inset ? 0 : rime_side_panel_gap)
+             : gfx::Insets::TLBR(top_inset, leading_inset, default_inset,
+@@ -1675,19 +1697,61 @@
+   // Rime: split page cards draw their outline inside their bounds, so they
+   // reach over the panel's outline to line up with the toolbar's card.
+   if (horizontal_layout.rime_page_panel_card &&
+-      horizontal_layout.is_split_view) {
++      horizontal_layout.is_split_view && !rime_pane_headers) {
+     const int outline = rime::kPagePanelBorderThickness;
+     contents_bounds.Inset(gfx::Insets::TLBR(
+         0, contents_bounds.x() <= rime_panel_bounds.x() ? -outline : 0,
+         contents_bounds.bottom() >= rime_panel_bounds.bottom() ? -outline : 0,
+         contents_bounds.right() >= rime_panel_bounds.right() ? -outline : 0));
+   }
++  // Rime: each split page has a header row as tall as the toolbar, which
++  // keeps clear of the caption buttons at the end of the toolbar.
++  if (rime_pane_headers) {
++    const ProposedLayout* const top_container_layout =
++        layout.GetLayoutFor(views().top_container);
++    views().multi_contents_view->SetPaneHeaders(
++        top_container_layout->bounds.height(),
++        std::max(0, contents_bounds.right() - rime_toolbar_right));
++  } else {
++    views().multi_contents_view->SetPaneHeaders(0, 0);
++  }
+   auto& contents_layout =
+       layout.AddChild(views().multi_contents_view, contents_bounds);
+ 
++  // Rime: the toolbar heads the active split page's card, over its header
++  // row. Where that is the top of the panel's trailing end, it keeps the end
++  // of the row, under the caption buttons.
++  if (rime_pane_headers) {
++    auto top_container_it = layout.children.find(views().top_container);
++    std::optional<gfx::Rect> pane =
++        views().multi_contents_view->GetActivePaneBounds(
++            contents_bounds.size());
++    if (top_container_it != layout.children.end() && pane) {
++      ProposedLayout& top_container_layout = top_container_it->second;
++      pane->Offset(contents_bounds.OffsetFromOrigin());
++      const gfx::Rect row = top_container_layout.bounds;
++      const bool at_trailing_top =
++          pane->y() <= row.y() && pane->right() >= rime_toolbar_right;
++      const int right = at_trailing_top ? row.right() : pane->right();
++      const int toolbar_right =
++          at_trailing_top ? rime_toolbar_right : pane->right();
++      top_container_layout.bounds =
++          gfx::Rect(pane->x(), pane->y(), std::max(0, right - pane->x()),
++                    row.height());
++      auto toolbar_it = top_container_layout.children.find(views().toolbar);
++      if (toolbar_it != top_container_layout.children.end()) {
++        toolbar_it->second.bounds =
++            gfx::Rect(0, toolbar_it->second.bounds.y(),
++                      std::max(0, toolbar_right - pane->x()),
++                      toolbar_it->second.bounds.height());
++      }
++    }
++  }
++
+   // Rime: round the page where it reaches the corners of the page panel.
+   layout_data_->rime_panel_bounds = rime_panel_bounds;
+   layout_data_->rime_divider_bounds = rime_divider_bounds;
++  layout_data_->rime_pane_headers = rime_pane_headers;
+   layout_data_->rime_contents_corners = gfx::RoundedCornersF();
+   if (horizontal_layout.rime_page_panel_card) {
+     const gfx::Rect& page = contents_layout.bounds;
+@@ -2030,7 +2094,7 @@
+     // Rime: in split view the toolbar is a card of its own above the pages.
+     if (layout_data_->horizontal_layout.rime_page_panel_card &&
+         layout_data_->horizontal_layout.is_split_view &&
+-        !delegate().IsInfobarVisible()) {
++        !delegate().IsInfobarVisible() && !layout_data_->rime_pane_headers) {
+       corners[CornerOrientation::kBottomLeading] = panel_corner;
+       corners[CornerOrientation::kBottomTrailing] = panel_corner;
+     }
+@@ -2115,6 +2179,11 @@
+       split_card_bottom = views().multi_contents_view->y() -
+                           rime::kPagePanelBorderThickness - panel_border->y();
+     }
++    // Rime: with a header row on each split page, the toolbar is part of the
++    // active page's card, and the panel has no card of its own.
++    if (layout_data_->rime_pane_headers) {
++      split_card_bottom = 0;
++    }
+     panel_border->SetSplitCardBottom(split_card_bottom);
+   }
+ 
+--- a/chrome/browser/ui/views/frame/multi_contents_resize_area.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_resize_area.cc
+@@ -39,13 +39,9 @@
+ constexpr int kResizeIncrement = 50;
+ 
+ // Rime: the grab pill is a short rounded bar, translucent white on a dark
+-// frame and black on a light one, on the window material between the pages.
++// frame and dark on a light one, on the tray between the pages.
+ constexpr int kHandleOffAxisSize = rime::kSplitHandleLength;
+ constexpr int kHandleThickness = rime::kSplitHandleThickness;
+-// The divider fills the gap between the page panel's split pages.
+-static_assert(MultiContentsResizeArea::kHandleResizeAxisSize +
+-                  MultiContentsResizeArea::kHandleResizeAxisPadding ==
+-              rime::kSplitPaneGap);
+ 
+ class HandleBackground : public views::Background {
+  public:
+@@ -263,8 +259,8 @@
+       axis() == Axis::kHorizontal ? views::LayoutOrientation::kVertical
+                                   : views::LayoutOrientation::kHorizontal);
+ 
+-  gfx::Size preferred_size(kHandleResizeAxisSize + kHandleResizeAxisPadding,
+-                           kHandleOffAxisSize);
++  // The divider fills the gap between the page panel's split pages.
++  gfx::Size preferred_size(rime::kSplitPaneGap, kHandleOffAxisSize);
+   gfx::Size resize_handle_preferred_size(kHandleThickness, kHandleOffAxisSize);
+   if (axis() == Axis::kVertical) {
+     preferred_size.Transpose();
+--- a/chrome/browser/ui/views/frame/multi_contents_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
+@@ -31,9 +31,14 @@
+ #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/scrim_view.h"
++#include "chrome/browser/ui/views/frame/top_container_view.h"
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/new_tab_footer/footer_web_view.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
++#include "chrome/browser/ui/views/rime/split_pane_drag.h"
++#include "chrome/browser/ui/views/rime/split_pane_header_view.h"
++#include "chrome/browser/ui/views/rime/split_tray_view.h"
++#include "chrome/browser/ui/views/rime/split_view_style.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/webui_url_constants.h"
+@@ -52,6 +57,9 @@
+ #include "ui/views/layout/layout_types.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/view_class_properties.h"
++#include "ui/views/view_targeter.h"
++#include "ui/views/view_targeter_delegate.h"
++#include "ui/views/view_utils.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/ui/fullscreen_util_mac.h"
+@@ -69,6 +77,32 @@
+               kZenTopChromeAttachedThreshold);
+ }
+ 
++// Rime: the view that shades the split pages' cards in the page panel.
++rime::SplitTrayView* GetSplitTray(const views::View* multi_contents_view) {
++  for (views::View* child : multi_contents_view->children()) {
++    if (auto* tray = views::AsViewClass<rime::SplitTrayView>(child)) {
++      return tray;
++    }
++  }
++  return nullptr;
++}
++
++// Shades the cards of the two pages, header rows of `header_height` above
++// them included, and marks the active one.
++void UpdateSplitTray(const views::View* multi_contents_view,
++                     gfx::Rect first,
++                     gfx::Rect second,
++                     int header_height,
++                     bool first_active) {
++  rime::SplitTrayView* const tray = GetSplitTray(multi_contents_view);
++  if (!tray) {
++    return;
++  }
++  first.Inset(gfx::Insets::TLBR(-header_height, 0, 0, 0));
++  second.Inset(gfx::Insets::TLBR(-header_height, 0, 0, 0));
++  tray->SetPanes(first, second, first_active ? 0 : 1);
++}
++
+ }  // namespace
+ 
+ void MultiContentsView::ContentsSeparators::Reset() {
+@@ -93,6 +127,7 @@
+ 
+   background_view_ =
+       AddChildView(std::make_unique<MultiContentsBackgroundView>(browser_view));
++  AddChildView(std::make_unique<rime::SplitTrayView>())->SetVisible(false);
+ 
+   contents_container_views_.push_back(
+       AddChildView(std::make_unique<ContentsContainerView>(browser_view_)));
+@@ -107,6 +142,17 @@
+   contents_container_views_.push_back(
+       AddChildView(std::make_unique<ContentsContainerView>(browser_view_)));
+   contents_container_views_[1]->SetVisible(false);
++  // Rime: the header of the split page that isn't active, below the divider,
++  // which reaches over it.
++  pane_header_ = AddChildViewAt(
++      std::make_unique<rime::SplitPaneHeaderView>(
++          browser_view_->browser()->GetTabStripModel()),
++      GetIndexOf(resize_area_).value());
++  pane_drag_ = std::make_unique<rime::SplitPaneDrag>(
++      this, browser_view_->browser()->GetTabStripModel());
++  SetEventTargeter(
++      std::make_unique<views::ViewTargeter>(
++          pane_drag_->CreateHostTargeterDelegate()));
+ 
+   drop_target_view_ =
+       AddChildView(std::make_unique<MultiContentsDropTargetView>());
+@@ -209,6 +255,8 @@
+   drop_target_view_ = nullptr;
+   lens_overlay_view_ = nullptr;
+   resize_area_ = nullptr;
++  pane_header_ = nullptr;
++  pane_drag_.reset();
+   contents_separators_.Reset();
+   background_view_ = nullptr;
+   RemoveAllChildViews();
+@@ -356,6 +404,10 @@
+   GetActiveContentsView()->set_is_primary_web_contents_for_window(true);
+   GetInactiveContentsView()->set_is_primary_web_contents_for_window(false);
+   UpdateContentsBorderAndOverlay();
++  // Rime: the toolbar moves to the page that is now active.
++  if (pane_header_height_ > 0) {
++    InvalidateLayout();
++  }
+ }
+ 
+ void MultiContentsView::UpdateSplitVisualData(
+@@ -577,6 +629,12 @@
+       !(is_in_split && rime::ShouldShowPagePanelCard(*browser_view_));
+   layouts.child_layouts.emplace_back(background_view_.get(), show_background,
+                                      available_space);
++  // Rime: and the split pages' cards cast soft shadows on it.
++  const bool show_split_tray =
++      is_in_split && rime::ShouldShowPagePanelCard(*browser_view_);
++  if (views::View* const tray = GetSplitTray(this)) {
++    layouts.child_layouts.emplace_back(tray, show_split_tray, available_space);
++  }
+ 
+   if (IsDragAndDropEnabled()) {
+     available_space = CalculateDropTargetLayout(
+@@ -618,6 +676,31 @@
+                          gfx::Size(available_space.width(), sizes.end));
+   }
+ 
++  // Rime: the page that isn't active has a header row of its own at its top,
++  // and the toolbar goes over the active one's.
++  gfx::Rect pane_header_bounds;
++  const bool show_pane_headers = show_split_tray && pane_header_height_ > 0;
++  if (show_pane_headers) {
++    const gfx::Rect& inactive =
++        GetActiveContentsContainerView() == contents_container_views_[0]
++            ? end_rect
++            : start_rect;
++    pane_header_bounds = gfx::Rect(inactive.x(), inactive.y(),
++                                   inactive.width(), pane_header_height_);
++    start_rect.Inset(gfx::Insets::TLBR(pane_header_height_, 0, 0, 0));
++    end_rect.Inset(gfx::Insets::TLBR(pane_header_height_, 0, 0, 0));
++  }
++  layouts.child_layouts.emplace_back(pane_header_.get(), show_pane_headers,
++                                     pane_header_bounds);
++
++  // Rime: the divider reaches over the pages' edges, so it is easier to grab.
++  if (show_split_tray) {
++    const int outset = rime::kSplitDividerHitOutset;
++    resize_rect.Outset(
++        GetSplitLayout() == split_tabs::SplitTabLayout::kSideBySide
++            ? gfx::Outsets::VH(0, outset)
++            : gfx::Outsets::VH(outset, 0));
++  }
+   layouts.child_layouts.emplace_back(contents_container_views_[0].get(),
+                                      contents_container_views_[0]->GetVisible(),
+                                      start_rect);
+@@ -635,6 +718,54 @@
+ }
+ 
+ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
++  // Rime: the shadows follow the split pages, and a page can be dragged by
++  // its grip while the pages have header rows.
++  std::optional<rime::SplitPanes> drag_panes;
++  if (const auto* first = layout.GetLayoutFor(contents_container_views_[0]),
++      *second = layout.GetLayoutFor(contents_container_views_[1]);
++      first && second && IsInSplitView()) {
++    const bool pane_headers = pane_header_height_ > 0;
++    UpdateSplitTray(this, first->bounds, second->bounds,
++                    pane_headers ? pane_header_height_ : 0,
++                    GetActiveContentsContainerView() ==
++                        contents_container_views_[0]);
++    // The header keeps clear of the caption buttons when it is at the top
++    // of the trailing page.
++    if (const auto* header = layout.GetLayoutFor(pane_header_.get());
++        header && header->visible) {
++      const bool at_trailing_top = header->bounds.y() <= 0 &&
++                                   header->bounds.right() >= layout.host_size.width();
++      pane_header_->SetTrailingReserve(
++          at_trailing_top ? pane_header_trailing_reserve_ : 0);
++      pane_header_->SetContents(GetInactiveContentsView()->web_contents());
++      drag_panes.emplace();
++      drag_panes->cards = {first->bounds, second->bounds};
++      for (size_t i = 0; i < 2; ++i) {
++        drag_panes->cards[i].Inset(
++            gfx::Insets::TLBR(-pane_header_height_, 0, 0, 0));
++        drag_panes->contents[i] =
++            contents_container_views_[i]->contents_view()->web_contents();
++        drag_panes->page_views[i] = contents_container_views_[i];
++        drag_panes->header_views[i] =
++            static_cast<int>(i) == active_index_
++                ? static_cast<views::View*>(browser_view_->top_container())
++                : pane_header_.get();
++        if (drag_panes->cards[i].y() <= 0 &&
++            drag_panes->cards[i].right() >= layout.host_size.width()) {
++          drag_panes->caption_buttons = gfx::Rect(
++              layout.host_size.width() - pane_header_trailing_reserve_, 0,
++              pane_header_trailing_reserve_, pane_header_height_);
++        }
++      }
++      drag_panes->tray = GetSplitTray(this);
++      drag_panes->active_index = active_index_;
++      drag_panes->header_height = pane_header_height_;
++      drag_panes->stacked =
++          GetSplitLayout() == split_tabs::SplitTabLayout::kStacked;
++    }
++  }
++  pane_drag_->SetPanes(std::move(drag_panes));
++
+   if (!target_content_bounds_) {
+     for (auto& contents : contents_container_views_) {
+       contents->SetTargetContentBounds(std::nullopt);
+@@ -949,6 +1080,20 @@
+       can_use_system_corners && trailing_edge_is_window_edge &&
+       !is_drop_target_on_bottom;
+ 
++  // Rime: the cards' shadows mark the active page too, and the header is
++  // for the other one.
++  const bool rime_card =
++      is_in_split && rime::ShouldShowPagePanelCard(*browser_view_);
++  const bool pane_headers = rime_card && pane_header_height_ > 0;
++  if (is_in_split) {
++    UpdateSplitTray(this, contents_container_views_[0]->bounds(),
++                    contents_container_views_[1]->bounds(),
++                    pane_headers ? pane_header_height_ : 0,
++                    GetActiveContentsContainerView() ==
++                        contents_container_views_[0]);
++    pane_header_->SetContents(GetInactiveContentsView()->web_contents());
++  }
++
+   for (auto& contents_container_view : contents_container_views_) {
+     const bool is_active =
+         contents_container_view->contents_view() == GetActiveContentsView();
+@@ -967,6 +1112,15 @@
+       contents_container_view->SetRoundedCorners(
+           is_active ? GetBackgroundRadii() : gfx::RoundedCornersF());
+     }
++    // Rime: a split page card is rounded all around, or only at the bottom
++    // below its header row.
++    if (rime_card) {
++      contents_container_view->UpdateBorderAndOverlay(
++          is_in_split, should_round_contents, is_active,
++          is_active && active_contents_view_highlighted_, !pane_headers,
++          !pane_headers, true, true);
++      continue;
++    }
+     contents_container_view->UpdateBorderAndOverlay(
+         is_in_split, should_round_contents, is_active,
+         is_active && active_contents_view_highlighted_,
+@@ -1054,6 +1208,36 @@
+   InvalidateLayout(/*avoid_propagate_during_layout=*/true);
+ }
+ 
++void MultiContentsView::SetPaneHeaders(int height, int trailing_reserve) {
++  if (pane_header_height_ == height &&
++      pane_header_trailing_reserve_ == trailing_reserve) {
++    return;
++  }
++  pane_header_height_ = height;
++  pane_header_trailing_reserve_ = trailing_reserve;
++  UpdateContentsBorderAndOverlay();
++  // This is called during BrowserView layout, so protect against creating a
++  // layout loop.
++  InvalidateLayout(/*avoid_propagate_during_layout=*/true);
++}
++
++std::optional<gfx::Rect> MultiContentsView::GetActivePaneBounds(
++    const gfx::Size& size) const {
++  if (!IsInSplitView()) {
++    return std::nullopt;
++  }
++  const views::ProposedLayout layout =
++      CalculateProposedLayout(views::SizeBounds(size));
++  const views::ChildLayout* const pane =
++      layout.GetLayoutFor(GetActiveContentsContainerView());
++  if (!pane) {
++    return std::nullopt;
++  }
++  gfx::Rect bounds = pane->bounds;
++  bounds.Inset(gfx::Insets::TLBR(-pane_header_height_, 0, 0, 0));
++  return bounds;
++}
++
+ void MultiContentsView::SetSplitViewInsets(const gfx::Insets& insets) {
+   if (split_view_insets_ == insets) {
+     return;
+--- a/chrome/browser/ui/views/frame/multi_contents_view.h
++++ b/chrome/browser/ui/views/frame/multi_contents_view.h
+@@ -32,6 +32,11 @@
+ class MultiContentsViewDelegate;
+ class MultiContentsViewDropTargetController;
+ 
++namespace rime {
++class SplitPaneDrag;
++class SplitPaneHeaderView;
++}  // namespace rime
++
+ namespace content {
+ class WebContents;
+ }  // namespace content
+@@ -193,6 +198,14 @@
+   void SetAttachedSideChromeVisibility(bool leading_attached,
+                                        bool trailing_attached);
+   void SetSplitViewInsets(const gfx::Insets& insets);
++  // Rime: in split view each page gets a header row of `height` at its top,
++  // as in Dia: the toolbar over the active page, laid out by the browser
++  // view, and a slim header over the other one, which keeps `trailing_reserve`
++  // clear at the view's trailing edge for the caption buttons. 0 for none.
++  void SetPaneHeaders(int height, int trailing_reserve);
++  // Rime: the active page's bounds, its header row included, were the view
++  // `size`. Empty when not split.
++  std::optional<gfx::Rect> GetActivePaneBounds(const gfx::Size& size) const;
+   const gfx::Insets& split_view_insets_for_testing() const {
+     return split_view_insets_;
+   }
+@@ -307,6 +320,14 @@
+ 
+   raw_ptr<MultiContentsBackgroundView> background_view_;
+ 
++  // Rime: the header row of the split page that isn't active, and how tall
++  // and how clear of the caption buttons the pages' header rows are; and the
++  // drag that moves a page by its grip.
++  raw_ptr<rime::SplitPaneHeaderView> pane_header_ = nullptr;
++  int pane_header_height_ = 0;
++  int pane_header_trailing_reserve_ = 0;
++  std::unique_ptr<rime::SplitPaneDrag> pane_drag_;
++
+   // Holds ContentsContainerViews, when not in a split view the second
+   // ContentsContainerView is not visible.
+   std::vector<raw_ptr<ContentsContainerView, DanglingUntriaged>>
+--- a/chrome/browser/ui/views/frame/windows_caption_button.cc
++++ b/chrome/browser/ui/views/frame/windows_caption_button.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/layout/browser_view_layout_params.h"
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
++#include "chrome/browser/ui/views/rime/caption_color.h"
+ #include "chrome/grit/theme_resources.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/theme_provider.h"
+@@ -73,6 +74,11 @@
+ }
+ 
+ SkColor WindowsCaptionButton::GetBaseForegroundColor() const {
++  // Rime: over a split page's header, the buttons take the header's color.
++  if (const std::optional<SkColor> color =
++          rime::GetCaptionButtonColorOverride(GetWidget())) {
++    return *color;
++  }
+   // On Windows, the caption buttons are always on the right. If the horizontal
+   // tab strip isn't rendered, then the caption buttons will always be on the
+   // toolbar.
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -328,6 +328,7 @@
+     "//chrome/browser/ui/views/frame:top_container_view",
+     "//chrome/browser/ui/views/frame:vertical_tab_strip_region_view",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
++    "//chrome/browser/ui/views/rime:split_pane_header_view",
+     "//chrome/browser/ui/views/glic",
+     "//chrome/browser/ui/views/global_media_controls",
+     "//chrome/browser/ui/views/interaction",
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -89,6 +89,7 @@
+ #include "chrome/browser/ui/views/rime/aside_icons.h"
+ #include "chrome/browser/ui/views/rime/little_rime_toolbar.h"
+ #include "chrome/browser/ui/views/rime/sidebar_header_view.h"
++#include "chrome/browser/ui/views/rime/split_pane_grip_view.h"
+ #include "chrome/browser/ui/views/glic/glic_button_interface.h"
+ #include "chrome/browser/ui/views/global_media_controls/media_toolbar_button.h"
+ #include "chrome/browser/ui/views/global_media_controls/media_toolbar_button_contextual_menu.h"
+@@ -579,6 +580,10 @@
+       views::kElementIdentifierKey,
+       kToolbarVerticalTabsCollapseButtonElementId);
+ 
++  // Rime: the grip that drags the page in a split, while the toolbar heads
++  // the page's card.
++  AddChildView(std::make_unique<rime::SplitPaneGripView>());
++
+   if (!features::IsWebUIBackForwardButtonEnabled()) {
+     back_ = AddChildView(std::make_unique<BackForwardButton>(
+         BackForwardButton::Direction::kBack,

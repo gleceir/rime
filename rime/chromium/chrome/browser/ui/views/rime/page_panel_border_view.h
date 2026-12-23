@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_UI_VIEWS_RIME_PAGE_PANEL_BORDER_VIEW_H_
 #define CHROME_BROWSER_UI_VIEWS_RIME_PAGE_PANEL_BORDER_VIEW_H_
 
+#include <optional>
+
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/view.h"
@@ -43,11 +45,19 @@ class PagePanelBorderView : public views::View {
   // none.
   void SetDividerBounds(const gfx::Rect& divider_bounds);
 
+  // In split view the card ends with the toolbar, at `bottom` in this view's
+  // coordinates, and each split page is a card of its own below it, with the
+  // window material showing around them. At or above the panel's top, as when
+  // the toolbar heads one of the split pages, the panel paints nothing. Empty
+  // when not split.
+  void SetSplitCardBottom(std::optional<int> bottom);
+
   // views::View:
   void OnPaint(gfx::Canvas* canvas) override;
 
  private:
   gfx::Rect divider_bounds_;
+  std::optional<int> split_card_bottom_;
 };
 
 }  // namespace rime

@@ -1,0 +1,26 @@
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -172,6 +172,23 @@
+   PaintTabOutline(canvas, fill_path, scale, selection_state,
+                   delegate_->GetView()->GetColorProvider());
+ 
++  // Rime: a hairline inside pinned tiles and the active tab, as in Aside.
++  const bool active = selection_state == TabStyle::TabSelectionState::kActive;
++  if ((delegate_->IsPinned() || active) &&
++      delegate_->GetView()->GetColorProvider() &&
++      helium::ShouldUseNativeFrameMaterials(
++          delegate_->GetBrowserWindowInterface())) {
++    cc::PaintFlags edge_flags;
++    edge_flags.setAntiAlias(true);
++    edge_flags.setStyle(cc::PaintFlags::kStroke_Style);
++    // The outer half is clipped.
++    edge_flags.setStrokeWidth(2 * scale);
++    edge_flags.setColor(
++        rime::GetTabEdgeColor(*delegate_->GetView()->GetColorProvider(),
++                              delegate_->IsPinned(), active));
++    canvas->DrawPath(fill_path, edge_flags);
++  }
++
+   if (fill_id.has_value() &&
+       (!helium::ShouldUseNativeFrameMaterials(
+           delegate_->GetBrowserWindowInterface()) ||

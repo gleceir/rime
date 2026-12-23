@@ -366,6 +366,19 @@ export const PANES: Pane[] = [
         ],
       },
       {
+        title: 'rimeWindowTabGroupsHeader',
+        rows: [
+          {
+            kind: 'toggle',
+            pref: 'rime.saved_groups_shelf_enabled',
+            label: 'rimeWindowSavedGroupsShelf',
+            sub: 'rimeWindowSavedGroupsShelfDescription',
+            // The shelf is part of the sidebar.
+            when: isVertical,
+          },
+        ],
+      },
+      {
         title: 'rimeWindowHoverCardsHeader',
         rows: [
           {

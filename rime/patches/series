@@ -28,3 +28,10 @@ rime/floating-url-bar-horizontal.patch
 rime/floating-url-bar-open-panel.patch
 rime/floating-url-bar-trailing-padding.patch
 rime/settings-window.patch
+rime/tab-groups.patch
+rime/saved-groups-shelf.patch
+rime/tab-groups-horizontal.patch
+rime/tab-groups-polish.patch
+rime/tab-edge-hairline.patch
+rime/split-view-polish.patch
+rime/split-view-glass.patch

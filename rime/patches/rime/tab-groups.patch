@@ -1,0 +1,377 @@
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -47,6 +47,10 @@
+ 
+ source_set("impl") {
+   sources = [
++    "//chrome/browser/ui/views/rime/tab_group_preview_bubble.cc",
++    "//chrome/browser/ui/views/rime/tab_group_preview_bubble.h",
++    "//chrome/browser/ui/views/rime/tab_group_rime_style.cc",
++    "//chrome/browser/ui/views/rime/tab_group_rime_style.h",
+     "child_view_targeter_delegate.cc",
+     "child_view_targeter_delegate.h",
+     "dragged_tabs_container.cc",
+--- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
+@@ -17,6 +17,9 @@
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/event_utils.h"
++#include "chrome/browser/ui/views/rime/frame_chip_colors.h"
++#include "chrome/browser/ui/views/rime/tab_group_preview_bubble.h"
++#include "chrome/browser/ui/views/rime/tab_group_rime_style.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_style.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_utils.h"
+ #include "chrome/browser/ui/views/tabs/groups/tab_group_accessibility.h"
+@@ -294,6 +297,7 @@
+                 gfx::Insets(kFocusRingInset), GetCornerRadius()));
+ 
+   set_context_menu_controller(this);
++  InitRimeStyle();
+ }
+ 
+ TabGroupHeaderView::~TabGroupHeaderView() = default;
+@@ -402,6 +406,7 @@
+ 
+   // Hide the group hovercard if it is currently showing.
+   delegate_->HideHoverCard(HoverCardUpdateType::kEvent);
++  HideRimePreview();
+ 
+   // Potentially start the drag for the mouse press.
+   // Follow-up mouse-movement events will update the drag controller and
+@@ -434,6 +439,7 @@
+ 
+ void TabGroupHeaderView::OnGestureEvent(ui::GestureEvent* event) {
+   delegate_->HideHoverCard(HoverCardUpdateType::kEvent);
++  HideRimePreview();
+ 
+   switch (event->type()) {
+     case ui::EventType::kGestureTapDown:
+@@ -483,6 +489,9 @@
+ void TabGroupHeaderView::OnMouseEntered(const ui::MouseEvent& event) {
+   delegate_->UpdateHoverCard(HoverCardUpdateType::kHover);
+   UpdateEditorBubbleButtonVisibility();
++  if (rime_preview_) {
++    rime_preview_->OnHeaderHoverChanged(true);
++  }
+ }
+ 
+ void TabGroupHeaderView::OnMouseExited(const ui::MouseEvent& event) {
+@@ -499,6 +508,9 @@
+   if (delegate_->IsGroupFocused()) {
+     delegate_->HideHoverCard(HoverCardUpdateType::kHover);
+   }
++  if (rime_preview_) {
++    rime_preview_->OnHeaderHoverChanged(false);
++  }
+ }
+ 
+ void TabGroupHeaderView::OnFocus() {
+@@ -520,6 +532,7 @@
+ }
+ 
+ void TabGroupHeaderView::RemovedFromWidget() {
++  HideRimePreview();
+   GetFocusManager()->RemoveFocusChangeListener(this);
+   views::FlexLayoutView::RemovedFromWidget();
+ }
+@@ -563,6 +576,7 @@
+   if (editor_bubble_tracker_.is_open()) {
+     return;
+   }
++  HideRimePreview();
+ 
+   // When the context menu is triggered via keyboard, the keyboard event
+   // propagates to the textfield inside the Editor Bubble. In those cases, we
+@@ -644,6 +658,9 @@
+   UpdateIsCollapsed();
+   UpdateAccessibleName();
+   SetHoverCardDataFrom(tab_group_data);
++  if (rime_preview_) {
++    rime_preview_->OnGroupChanged();
++  }
+ }
+ 
+ void TabGroupHeaderView::OnTabCountChanged() {
+@@ -758,6 +775,11 @@
+         frame_active ? kColorTabGroupEphemeralHeaderForegroundFrameActive
+                      : kColorTabGroupEphemeralHeaderForegroundFrameInactive);
+   }
++  // Rime: the header has no chip, so its icons take the dim tab title color.
++  if (UseRimeStyle()) {
++    return rime::GetFrameTabTitleColor(*GetColorProvider(), /*active=*/false,
++                                       /*hovered=*/false);
++  }
+   return color_utils::GetColorWithMaxContrast(GetBackgroundColor());
+ }
+ 
+@@ -824,10 +846,12 @@
+   }
+ 
+   UpdateBackground();
++  UpdateRimeStyle();
+ }
+ 
+ void TabGroupHeaderView::UpdateBackground() {
+-  if (!GetColorProvider()) {
++  // Rime's header has a chip only while hovered; see UpdateRimeStyle().
++  if (!GetColorProvider() || UseRimeStyle()) {
+     return;
+   }
+   SetBackground(views::CreateRoundedRectBackground(
+@@ -867,6 +891,7 @@
+       is_focused ||
+       (delegate_->CanShowEditorBubbleButton() &&
+        (editor_bubble_tracker_.is_open() || is_hovered_or_focused)));
++  UpdateRimeStyle(hovered);
+ }
+ 
+ void TabGroupHeaderView::OnBubbleOpened() {
+@@ -898,6 +923,7 @@
+   if (editor_bubble_tracker_.is_open()) {
+     return;
+   }
++  HideRimePreview();
+   if (!expand_on_hover_lock_) {
+     expand_on_hover_lock_ = delegate_->AcquireExpandOnHoverLock();
+   }
+@@ -933,6 +959,9 @@
+ }
+ 
+ gfx::Insets TabGroupHeaderView::GetTargetHeaderInsets() const {
++  if (UseRimeStyle()) {
++    return rime::TabGroupHeaderRimeStyle::GetInsets();
++  }
+   return ApplyTitleVisualCenteringOffset(
+       orientation_ == TabStripOrientation::kHorizontal &&
+               delegate_->ShouldUseFocusedHeaderStyle()
+--- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.h
+@@ -33,6 +33,11 @@
+ class VerticalTabStripStateController;
+ }  // namespace tabs
+ 
++namespace rime {
++class TabGroupHeaderRimeStyle;
++class TabGroupPreviewController;
++}  // namespace rime
++
+ namespace views {
+ class LabelButton;
+ class ImageView;
+@@ -82,6 +87,9 @@
+     virtual bool IsUnfocusButtonFocused() const = 0;
+     virtual bool CanShowEditorBubbleButton() const = 0;
+     virtual HorizontalTabClosingHelper* GetTabClosingHelper() const = 0;
++    // Rime: whether the header is a flat row in the expanded sidebar. False
++    // unless overridden.
++    virtual bool UseRimeSidebarStyle() const;
+   };
+ 
+   TabGroupHeaderView(
+@@ -164,6 +172,12 @@
+   bool IsEphemeralGroup() const;
+   void UpdateBackground();
+ 
++  // Rime: defined in chrome/browser/ui/views/rime/tab_group_rime_style.cc.
++  void InitRimeStyle();
++  bool UseRimeStyle() const;
++  void UpdateRimeStyle(std::optional<bool> hovered = std::nullopt);
++  void HideRimePreview();
++
+   SkColor GetBackgroundColor() const;
+   SkColor GetForegroundColor() const;
+   SkColor GetContentForegroundColor() const;
+@@ -194,6 +208,9 @@
+   base::CallbackListSubscription editor_bubble_closed_subscription_;
+   base::CallbackListSubscription tab_group_data_changed_subscription_;
+ 
++  std::unique_ptr<rime::TabGroupHeaderRimeStyle> rime_style_;
++  std::unique_ptr<rime::TabGroupPreviewController> rime_preview_;
++
+   base::WeakPtrFactory<TabGroupHeaderView> weak_ptr_factory_{this};
+ };
+ 
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/views/animations/focus_mode_animations.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/rime/tab_group_rime_style.h"
+ #include "chrome/browser/ui/views/tabs/common/child_view_targeter_delegate.h"
+ #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+@@ -141,6 +142,7 @@
+     collapsed_state_changed_subscription_ =
+         state_controller->RegisterOnCollapseChanged(base::BindRepeating(
+             &TabGroupView::OnCollapseStateChanged, base::Unretained(this)));
++    SetBackground(rime::CreateTabGroupCardBackground());
+   }
+ 
+   focus_animation_subscription_ =
+@@ -407,6 +409,7 @@
+   }
+ 
+   group_line_->SchedulePaint();
++  SchedulePaint();
+ 
+   InvalidateLayout();
+ }
+@@ -491,6 +494,8 @@
+ 
+ void TabGroupView::OnCollapseStateChanged(
+     tabs::VerticalTabStripCollapseState state) {
++  // Rime's header and card only show in the expanded sidebar.
++  OnDataChanged();
+   InvalidateLayout();
+ }
+ 
+@@ -499,6 +504,7 @@
+     return;
+   }
+   is_collapsed_ = is_collapsed;
++  SchedulePaint();
+   InvalidateLayout();
+ }
+ 
+@@ -639,6 +645,11 @@
+   if (!collection_node_ || !group_header_) {
+     return;
+   }
++  // Rime: the sidebar shows its own list of a collapsed group's tabs instead.
++  if (orientation_ == TabStripOrientation::kVertical) {
++    HideHoverCard(update_type);
++    return;
++  }
+ 
+   if (TabHoverCardController* hover_card_controller =
+           collection_node_->GetController()->GetHoverCardController()) {
+@@ -738,7 +749,8 @@
+ }
+ 
+ bool TabGroupView::ShouldShowGroupLine() const {
+-  return !is_ephemeral_ && !is_collapsed_ && GetFocusProgress() < 1.0f;
++  return !is_ephemeral_ && !is_collapsed_ && GetFocusProgress() < 1.0f &&
++         !UseRimeSidebarStyle();
+ }
+ 
+ bool TabGroupView::ShouldShowUnfocusButton() const {
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view.h
+@@ -96,6 +96,8 @@
+   bool IsUnfocusButtonFocused() const override;
+   bool CanShowEditorBubbleButton() const override;
+   HorizontalTabClosingHelper* GetTabClosingHelper() const override;
++  // Rime: defined in chrome/browser/ui/views/rime/tab_group_rime_style.cc.
++  bool UseRimeSidebarStyle() const override;
+ 
+   // TabCollectionAnimatingLayoutManager::Delegate:
+   bool IsDragging() const override;
+@@ -108,6 +110,9 @@
+ 
+   bool IsCollapsed() const;
+ 
++  // Rime: whether the expanded group sits on a card in the sidebar.
++  bool ShouldPaintRimeCard() const;
++
+   // Progress of this group's focus mode layout, from 0.0 (unfocused) to 1.0
+   // (focused).
+   float GetFocusProgress() const;
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ 
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/views/rime/tab_group_rime_style.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_header_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_group_line_view.h"
+@@ -45,8 +46,15 @@
+                ? gfx::Tween::LinearIntValueBetween(focus_progress, 0, value)
+                : value;
+   };
++  // Rime: in the expanded sidebar the header is a row as tall as a tab, and
++  // an expanded group's header and tabs sit inside one card.
++  const bool rime_style = TabGroupView().UseRimeSidebarStyle();
++  const bool rime_card = rime_style && !TabGroupView().IsCollapsed();
++  const int rime_inset = rime_card ? rime::kTabGroupCardPadding : 0;
+   int width = 0;
+-  int height = scale_for_ephemeral(kGroupHeaderVerticalMargin);
++  int height = rime_card
++                   ? rime::kTabGroupCardMargin + rime::kTabGroupCardPadding
++                   : scale_for_ephemeral(kGroupHeaderVerticalMargin);
+   auto tab_strip_collapse_state = TabGroupView().GetTabStripCollapseState();
+ 
+   gfx::Rect header_bounds;
+@@ -87,12 +95,18 @@
+     }
+   }
+ 
++  if (rime_card) {
++    header_bounds.set_x(rime_inset);
++  }
+   header_bounds.set_y(height);
+-  header_bounds.set_height(scale_for_ephemeral(GetGroupHeaderHeight()));
++  header_bounds.set_height(
++      rime_style ? GetLayoutConstant(LayoutConstant::kVerticalTabHeight)
++                 : scale_for_ephemeral(GetGroupHeaderHeight()));
+   // If width is bounded, the group header should respect the width constraints
+   // and take up the available width excluding trailing horizontal padding.
+   if (size_bounds.width().is_bounded()) {
+-    header_bounds.set_width(size_bounds.width().value() - header_bounds.x());
++    header_bounds.set_width(size_bounds.width().value() - header_bounds.x() -
++                            rime_inset);
+   }
+ 
+   const bool header_visible = header_bounds.height() > 0;
+@@ -103,8 +117,11 @@
+   if (header_visible) {
+     height +=
+         header_bounds.height() +
+-        scale_for_ephemeral(kGroupHeaderVerticalMargin + kTabVerticalPadding);
+-    width = std::max(width, header_bounds.width() + header_bounds.x());
++        (rime_style ? kTabVerticalPadding
++                    : scale_for_ephemeral(kGroupHeaderVerticalMargin +
++                                          kTabVerticalPadding));
++    width = std::max(width,
++                     header_bounds.width() + header_bounds.x() + rime_inset);
+   }
+ 
+   // When expanded, grouped tabs are inset by `kTabLeadingPadding` in the
+@@ -115,6 +132,7 @@
+       tab_strip_collapse_state != tabs::VerticalTabStripCollapseState::kExpanded
+           ? GetLayoutConstant(
+                 LayoutConstant::kVerticalTabStripHorizontalPadding)
++      : rime_style ? rime::kTabGroupCardPadding
+           : (TabGroupView().is_ephemeral()
+                  ? 0
+                  : gfx::Tween::LinearIntValueBetween(
+@@ -144,11 +162,13 @@
+     // If width is bounded, child views should respect the width constraints
+     // and take up the available width excluding trailing horizontal padding.
+     if (size_bounds.width().is_bounded()) {
+-      bounds.set_width(size_bounds.width().value() - base_child_x);
++      bounds.set_width(size_bounds.width().value() - base_child_x -
++                       (rime_style ? rime::kTabGroupCardPadding : 0));
+     }
+     layouts.child_layouts.emplace_back(child, child->GetVisible(), bounds);
+     height += bounds.height() + kTabVerticalPadding;
+-    width = std::max(width, bounds.width() + base_child_x);
++    width = std::max(width, bounds.width() + base_child_x +
++                                (rime_style ? rime::kTabGroupCardPadding : 0));
+   }
+   // Remove excess padding.
+   height -= kTabVerticalPadding;
+@@ -165,7 +185,9 @@
+   // Add extra padding below the group if not collapsed.
+   const bool is_group_collapsed = TabGroupView().IsCollapsed();
+   if (!is_group_collapsed) {
+-    height += scale_for_ephemeral(kTabVerticalPadding);
++    height += rime_card
++                  ? rime::kTabGroupCardPadding + rime::kTabGroupCardMargin
++                  : scale_for_ephemeral(kTabVerticalPadding);
+   }
+ 
+   // If the group is focused and we are handling a drag, we need to account for

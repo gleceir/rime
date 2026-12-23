@@ -32,6 +32,92 @@ source_set("aside_metrics") {
   sources = [ "aside_metrics.h" ]
 }
 
+source_set("split_view_style") {
+  sources = [ "split_view_style.h" ]
+  public_deps = [
+    ":aside_metrics",
+    "//skia",
+    "//ui/color",
+    "//ui/gfx",
+  ]
+}
+
+source_set("split_tray_view") {
+  sources = [
+    "split_tray_view.cc",
+    "split_tray_view.h",
+  ]
+  deps = [
+    ":split_view_style",
+    "//cc/paint",
+    "//skia",
+    "//ui/base/metadata",
+    "//ui/color",
+    "//ui/compositor",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+}
+
+source_set("caption_color") {
+  sources = [
+    "caption_color.cc",
+    "caption_color.h",
+  ]
+  public_deps = [ "//skia" ]
+  deps = [
+    "//ui/base",
+    "//ui/views",
+  ]
+}
+
+source_set("split_pane_header_view") {
+  sources = [
+    "split_pane_drag.cc",
+    "split_pane_drag.h",
+    "split_pane_grip_view.cc",
+    "split_pane_grip_view.h",
+    "split_pane_header_view.cc",
+    "split_pane_header_view.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/favicon/core",
+    "//content/public/browser",
+    "//skia",
+    "//ui/views",
+  ]
+  deps = [
+    ":aside_metrics",
+    ":caption_color",
+    ":page_color",
+    ":split_tray_view",
+    ":tab_row_icons",
+    "//cc/paint",
+    "//chrome/app:generated_resources",
+    "//chrome/browser/ui/color:color_headers",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//components/favicon/content",
+    "//components/split_tabs",
+    "//components/tabs:public",
+    "//components/vector_icons",
+    "//components/viz/common",
+    "//ui/aura",
+    "//ui/base",
+    "//ui/base/cursor",
+    "//ui/base/cursor/mojom:cursor_type",
+    "//ui/base/metadata",
+    "//ui/color",
+    "//ui/compositor",
+    "//ui/events",
+    "//ui/gfx",
+    "//ui/gfx/animation",
+    "//ui/gfx/geometry",
+    "//ui/strings",
+  ]
+}
+
 source_set("frame_chip_colors") {
   sources = [
     "frame_chip_colors.cc",
@@ -168,6 +254,41 @@ source_set("page_color") {
     "//ui/color",
     "//ui/color:color_provider_key",
     "//ui/gfx",
+    "//ui/views",
+  ]
+}
+
+source_set("saved_groups_shelf") {
+  sources = [
+    "saved_groups_shelf.cc",
+    "saved_groups_shelf.h",
+  ]
+  deps = [
+    ":frame_chip_colors",
+    "//base",
+    "//cc/paint",
+    "//chrome/app/vector_icons",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/tab_group_sync:factories",
+    "//chrome/browser/ui:layout_constants",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/tabs:tab_group",
+    "//chrome/browser/ui/tabs/saved_tab_groups",
+    "//chrome/browser/ui/views/tabs/vertical",
+    "//components/prefs",
+    "//components/saved_tab_groups/public",
+    "//components/tab_groups",
+    "//skia",
+    "//ui/accessibility:ax_enums_mojo",
+    "//ui/base",
+    "//ui/base/metadata",
+    "//ui/color",
+    "//ui/events",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/menus",
     "//ui/views",
   ]
 }

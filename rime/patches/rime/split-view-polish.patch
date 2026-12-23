@@ -1,0 +1,618 @@
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -663,6 +663,7 @@
+   ]
+   deps = [
+     "//base:i18n",
++    "//chrome/browser/ui/views/rime:split_view_style",
+     "//skia",
+     "//ui/base/metadata",
+     "//ui/color:color_headers",
+@@ -1714,6 +1715,7 @@
+   public_deps = [ ":multi_contents_resize_area" ]
+   deps = [
+     ":multi_contents_view",
++    "//chrome/browser/ui/views/rime:split_view_style",
+     "//chrome/app:generated_resources",
+     "//chrome/browser/ui/color:color_headers",
+     "//chrome/browser/ui/tabs:tab_model",
+@@ -3124,6 +3126,7 @@
+     "//chrome/browser/ui/views/helium:frame_corner_radius",
+     "//chrome/browser/ui/views/infobars",
+     "//chrome/browser/ui/views/rime:aside_metrics",
++    "//chrome/browser/ui/views/rime:split_view_style",
+     "//chrome/browser/ui/views/side_panel",
+     "//chrome/browser/ui/views/tabs/organizer",
+     "//ui/base:features",
+@@ -3261,6 +3264,7 @@
+     "//chrome/browser/ui/views/helium:frame_corner_radius",
+     "//chrome/browser/ui/views/indigo",
+     "//chrome/browser/ui/views/new_tab_footer",
++    "//chrome/browser/ui/views/rime:aside_metrics",
+     "//chrome/common:chrome_features",
+     "//components/search",
+     "//content/public/browser",
+--- a/chrome/browser/ui/views/frame/contents_container_outline.cc
++++ b/chrome/browser/ui/views/frame/contents_container_outline.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/frame/contents_container_outline.h"
+ 
+ #include "base/i18n/rtl.h"
++#include "chrome/browser/ui/views/rime/split_view_style.h"
+ #include "third_party/skia/include/core/SkMatrix.h"
+ #include "third_party/skia/include/core/SkPath.h"
+ #include "third_party/skia/include/core/SkPathBuilder.h"
+@@ -106,6 +107,19 @@
+                                            ui::ColorId stroke_color) {
+   is_highlighted_ = is_highlighted;
+   stroke_color_ = stroke_color;
++  pane_card_active_.reset();
++  SetVisible(true);
++  SchedulePaint();
++}
++
++void ContentsContainerOutline::UpdatePaneCardState(bool active) {
++  if (pane_card_active_ == active && !is_highlighted_ && GetVisible()) {
++    return;
++  }
++  // The card keeps a hairline: a thicker highlight would only show under the
++  // page.
++  is_highlighted_ = false;
++  pane_card_active_ = active;
+   SetVisible(true);
+   SchedulePaint();
+ }
+@@ -114,7 +128,10 @@
+   // Draw the bordering stroke.
+   cc::PaintFlags flags;
+   flags.setStrokeWidth(GetThickness(is_highlighted_));
+-  flags.setColor(GetColorProvider()->GetColor(stroke_color_));
++  flags.setColor(pane_card_active_.has_value()
++                     ? rime::GetSplitPaneOutlineColor(*GetColorProvider(),
++                                                      *pane_card_active_)
++                     : GetColorProvider()->GetColor(stroke_color_));
+   flags.setStyle(cc::PaintFlags::kStroke_Style);
+   flags.setAntiAlias(true);
+ 
+--- a/chrome/browser/ui/views/frame/contents_container_outline.h
++++ b/chrome/browser/ui/views/frame/contents_container_outline.h
+@@ -5,6 +5,8 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_CONTENTS_CONTAINER_OUTLINE_H_
+ #define CHROME_BROWSER_UI_VIEWS_FRAME_CONTENTS_CONTAINER_OUTLINE_H_
+ 
++#include <optional>
++
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+@@ -40,6 +42,9 @@
+   void SetCornerRadii(const gfx::RoundedCornersF& radii);
+   void UpdateState(bool is_active, bool is_highlighted);
+   void UpdateState(bool is_highlighted, ui::ColorId stroke_color);
++  // Rime: outlines a split page as a card of the page panel, a little
++  // brighter while `active`.
++  void UpdatePaneCardState(bool active);
+ 
+  private:
+   // views::View
+@@ -51,6 +56,9 @@
+ 
+   bool is_highlighted_ = false;
+   ui::ColorId stroke_color_ = kColorMultiContentsViewInactiveContentOutline;
++  // Rime: whether the outline is a split page card's, and whether it is the
++  // active page's.
++  std::optional<bool> pane_card_active_;
+   gfx::RoundedCornersF corner_radii_{kCornerRadius};
+   base::ScopedObservation<views::View, views::ViewObserver>
+       view_bounds_observer_{this};
+--- a/chrome/browser/ui/views/frame/contents_container_view.cc
++++ b/chrome/browser/ui/views/frame/contents_container_view.cc
+@@ -30,6 +30,8 @@
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
+ #include "chrome/browser/ui/views/helium/frame_corner_radius.h"
+ #include "chrome/browser/ui/views/indigo/indigo_toolbar.h"
++#include "chrome/browser/ui/views/rime/aside_metrics.h"
++#include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/new_tab_footer/footer_web_view.h"
+ #include "chrome/common/chrome_features.h"
+ #include "components/search/ntp_features.h"
+@@ -57,6 +59,12 @@
+ constexpr int kSplitViewContentPadding = 2;
+ constexpr int kNewTabFooterSeparatorHeight = 1;
+ constexpr int kNewTabFooterHeight = 56;
++
++// Rime: whether a split page is a card of its own in the page panel.
++bool IsPagePanelPaneCard(bool is_in_split, const BrowserView* browser_view) {
++  return is_in_split && browser_view &&
++         rime::ShouldShowPagePanelCard(*browser_view);
++}
+ }  // namespace
+ 
+ ContentsContainerView::ContentsContainerView(BrowserView* browser_view)
+@@ -224,21 +232,27 @@
+       }
+     }
+   } else {
+-    if (split_changed || rounded_contents_changed) {
+-      if (is_in_split) {
+-        SetBorder(views::CreateEmptyBorder(gfx::Insets(
+-            kSplitViewContentPadding + ContentsContainerOutline::kThickness)));
+-      } else {
+-        // Reserve the stroke inside the container's existing outer margin.
+-        SetBorder(views::CreateEmptyBorder(
+-            gfx::Insets(ContentsContainerOutline::kThickness)));
+-      }
++    // Rime: in the page panel, each split page is a card of its own, with
++    // only the outline around the page.
++    const bool pane_card = IsPagePanelPaneCard(is_in_split, browser_view_);
++    // Reserve the stroke inside the container's existing outer margin.
++    const gfx::Insets border_insets =
++        is_in_split && !pane_card
++            ? gfx::Insets(kSplitViewContentPadding +
++                          ContentsContainerOutline::kThickness)
++            : gfx::Insets(ContentsContainerOutline::kThickness);
++    const bool border_changed = !GetBorder() || GetInsets() != border_insets;
++    if (split_changed || rounded_contents_changed || border_changed) {
++      SetBorder(views::CreateEmptyBorder(border_insets));
+     }
+-    if (split_changed || rounded_contents_changed || corner_state_changed) {
++    if (split_changed || rounded_contents_changed || corner_state_changed ||
++        border_changed) {
+       UpdateBorderRoundedCorners();
+     }
+ 
+-    if (is_in_split) {
++    if (pane_card) {
++      container_outline_->UpdatePaneCardState(is_active);
++    } else if (is_in_split) {
+       container_outline_->UpdateState(is_active, is_highlighted);
+     } else if (browser_view_->GetIsNormalType()) {
+       container_outline_->UpdateState(false, kColorToolbarContentAreaSeparator);
+@@ -336,8 +350,14 @@
+     return;
+   }
+ 
+-  const int frame_radius = GetPaddedFrameRadius();
+-  const int generic_radius = GetGenericFrameRadius();
++  // Rime: a split page card has the page panel's corners all around.
++  const bool pane_card = IsPagePanelPaneCard(is_in_split_, browser_view_);
++  const int pane_card_radius =
++      rime::kPagePanelCornerRadius + ContentsContainerOutline::kThickness;
++  const int frame_radius =
++      pane_card ? pane_card_radius : GetPaddedFrameRadius();
++  const int generic_radius =
++      pane_card ? pane_card_radius : GetGenericFrameRadius();
+ 
+   const int lower_left_radius =
+       round_bottom_left_window_corner_ ? frame_radius : generic_radius;
+@@ -351,8 +371,9 @@
+   const gfx::RoundedCornersF container_rounded_corners(
+       upper_left_radius, upper_right_radius, lower_right_radius,
+       lower_left_radius);
+-  const int inner_padding = is_in_split_ ? kSplitViewContentPadding
+-                                         : ContentsContainerOutline::kThickness;
++  const int inner_padding = is_in_split_ && !pane_card
++                                ? kSplitViewContentPadding
++                                : ContentsContainerOutline::kThickness;
+   const gfx::RoundedCornersF inner_rounded_corners(
+       upper_left_radius - inner_padding, upper_right_radius - inner_padding,
+       lower_right_radius - inner_padding, lower_left_radius - inner_padding);
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -50,6 +50,7 @@
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/page_color.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
++#include "chrome/browser/ui/views/rime/split_view_style.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_animation_content_view.h"
+ #include "chrome/browser/ui/views/tabs/organizer/layout_constants.h"
+@@ -1615,8 +1616,19 @@
+             ? 0
+             : (include_trailing_inset ? default_inset : panel_side_inset);
+ 
+-    const gfx::Insets contents_insets = gfx::Insets::TLBR(
+-        top_inset, leading_inset, default_inset, trailing_inset);
++    // Rime: in the page panel, split pages are cards of their own, flush with
++    // the panel's sides and bottom, with a gap of window material below the
++    // toolbar and beside a side panel.
++    const int rime_side_panel_gap =
++        base::ClampRound(side_panel_reveal_amount * rime::kSplitPaneGap);
++    const gfx::Insets contents_insets =
++        horizontal_layout.rime_page_panel_card
++            ? gfx::Insets::TLBR(
++                  rime::kSplitPaneGap,
++                  include_leading_inset ? 0 : rime_side_panel_gap, 0,
++                  include_trailing_inset ? 0 : rime_side_panel_gap)
++            : gfx::Insets::TLBR(top_inset, leading_inset, default_inset,
++                                trailing_inset);
+ 
+     views().multi_contents_view->SetSplitViewInsets(contents_insets);
+   }
+@@ -1657,11 +1669,21 @@
+     content_right =
+         std::min(content_right, browser_params.visual_client_area.right());
+   }
++  gfx::Rect contents_bounds(content_left, params.visual_client_area.y(),
++                            content_right - content_left,
++                            params.visual_client_area.height());
++  // Rime: split page cards draw their outline inside their bounds, so they
++  // reach over the panel's outline to line up with the toolbar's card.
++  if (horizontal_layout.rime_page_panel_card &&
++      horizontal_layout.is_split_view) {
++    const int outline = rime::kPagePanelBorderThickness;
++    contents_bounds.Inset(gfx::Insets::TLBR(
++        0, contents_bounds.x() <= rime_panel_bounds.x() ? -outline : 0,
++        contents_bounds.bottom() >= rime_panel_bounds.bottom() ? -outline : 0,
++        contents_bounds.right() >= rime_panel_bounds.right() ? -outline : 0));
++  }
+   auto& contents_layout =
+-      layout.AddChild(views().multi_contents_view,
+-                      gfx::Rect(content_left, params.visual_client_area.y(),
+-                                content_right - content_left,
+-                                params.visual_client_area.height()));
++      layout.AddChild(views().multi_contents_view, contents_bounds);
+ 
+   // Rime: round the page where it reaches the corners of the page panel.
+   layout_data_->rime_panel_bounds = rime_panel_bounds;
+@@ -2005,6 +2027,13 @@
+     panel_corner.radius = rime::kPagePanelCornerRadius;
+     corners[CornerOrientation::kTopLeading] = panel_corner;
+     corners[CornerOrientation::kTopTrailing] = panel_corner;
++    // Rime: in split view the toolbar is a card of its own above the pages.
++    if (layout_data_->horizontal_layout.rime_page_panel_card &&
++        layout_data_->horizontal_layout.is_split_view &&
++        !delegate().IsInfobarVisible()) {
++      corners[CornerOrientation::kBottomLeading] = panel_corner;
++      corners[CornerOrientation::kBottomTrailing] = panel_corner;
++    }
+   }
+   background->SetCorners(corners);
+ }
+@@ -2078,6 +2107,15 @@
+       divider.Offset(-border_bounds.OffsetFromOrigin());
+     }
+     panel_border->SetDividerBounds(divider);
++    // Rime: in split view the panel's card ends with the toolbar, just above
++    // the split pages.
++    std::optional<int> split_card_bottom;
++    if (layout_data_->horizontal_layout.rime_page_panel_card &&
++        layout_data_->horizontal_layout.is_split_view) {
++      split_card_bottom = views().multi_contents_view->y() -
++                          rime::kPagePanelBorderThickness - panel_border->y();
++    }
++    panel_border->SetSplitCardBottom(split_card_bottom);
+   }
+ 
+   int side_panel_start = layout_data_->revised_params.visual_client_area.x();
+--- a/chrome/browser/ui/views/frame/multi_contents_resize_area.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_resize_area.cc
+@@ -4,20 +4,26 @@
+ 
+ #include "chrome/browser/ui/views/frame/multi_contents_resize_area.h"
+ 
++#include <algorithm>
++
+ #include "base/i18n/number_formatting.h"
+ #include "base/i18n/rtl.h"
+ #include "base/numerics/safe_conversions.h"
++#include "cc/paint/paint_flags.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/tabs/split_tab_menu_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_view.h"
++#include "chrome/browser/ui/views/rime/split_view_style.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/split_tabs/split_tab_visual_data.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/compositor/layer_type.h"
++#include "ui/gfx/canvas.h"
+ #include "ui/gfx/geometry/rect.h"
++#include "ui/gfx/geometry/rect_f.h"
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/background.h"
+@@ -27,11 +33,36 @@
+ #include "ui/views/controls/menu/menu_model_adapter.h"
+ #include "ui/views/controls/menu/menu_runner.h"
+ #include "ui/views/layout/flex_layout.h"
++#include "ui/views/view_utils.h"
+ 
+ namespace {
+-constexpr int kHandleCornerRadius = 2;
+-constexpr int kHandleOffAxisSize = 24;
+ constexpr int kResizeIncrement = 50;
++
++// Rime: the grab pill is a short rounded bar, translucent white on a dark
++// frame and black on a light one, on the window material between the pages.
++constexpr int kHandleOffAxisSize = rime::kSplitHandleLength;
++constexpr int kHandleThickness = rime::kSplitHandleThickness;
++// The divider fills the gap between the page panel's split pages.
++static_assert(MultiContentsResizeArea::kHandleResizeAxisSize +
++                  MultiContentsResizeArea::kHandleResizeAxisPadding ==
++              rime::kSplitPaneGap);
++
++class HandleBackground : public views::Background {
++ public:
++  void Paint(gfx::Canvas* canvas, views::View* view) const override {
++    const ui::ColorProvider* const color_provider = view->GetColorProvider();
++    if (!color_provider) {
++      return;
++    }
++    const gfx::RectF bounds(view->GetLocalBounds());
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(rime::GetSplitHandleColor(*color_provider));
++    canvas->DrawRoundRect(bounds,
++                          std::min(bounds.width(), bounds.height()) / 2,
++                          flags);
++  }
++};
+ }  // namespace
+ 
+ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(MultiContentsResizeHandle,
+@@ -55,13 +86,17 @@
+   SetProperty(views::kElementIdentifierKey,
+               kMultiContentsResizeHandleElementId);
+ 
+-  SetBackground(views::CreateRoundedRectBackground(
+-      kColorSidePanelHoverResizeAreaHandle, kHandleCornerRadius));
++  SetBackground(std::make_unique<HandleBackground>());
+ }
+ 
+ void MultiContentsResizeHandle::UpdateVisibility() {
+-  layer()->SetVisible(parent()->GetVisible() &&
+-                      (HasFocus() || parent()->IsMouseHovered()));
++  // Rime: the pill also stays while the divider is dragged, when the pointer
++  // can be off the divider.
++  auto* const resize_area = views::AsViewClass<views::ResizeArea>(parent());
++  layer()->SetVisible(
++      parent()->GetVisible() &&
++      (HasFocus() || parent()->IsMouseHovered() ||
++       (resize_area && resize_area->is_resizing())));
+ }
+ 
+ void MultiContentsResizeHandle::AddedToWidget() {
+@@ -146,6 +181,7 @@
+     multi_contents_view_->OnSwap();
+   }
+   ResizeArea::OnMouseReleased(event);
++  resize_handle_->UpdateVisibility();
+ }
+ 
+ bool MultiContentsResizeArea::OnKeyPressed(const ui::KeyEvent& event) {
+@@ -229,8 +265,7 @@
+ 
+   gfx::Size preferred_size(kHandleResizeAxisSize + kHandleResizeAxisPadding,
+                            kHandleOffAxisSize);
+-  gfx::Size resize_handle_preferred_size(kHandleResizeAxisSize,
+-                                         kHandleOffAxisSize);
++  gfx::Size resize_handle_preferred_size(kHandleThickness, kHandleOffAxisSize);
+   if (axis() == Axis::kVertical) {
+     preferred_size.Transpose();
+     resize_handle_preferred_size.Transpose();
+--- a/chrome/browser/ui/views/frame/multi_contents_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
+@@ -570,8 +570,11 @@
+   const bool is_in_split = IsInSplitView();
+   const bool should_use_rounded_frame = ShouldUseRoundedFrame();
+   const AttachedChromeEdges attached_chrome = GetAttachedChromeEdges();
+-  const bool show_background = drop_target_view_->GetVisible() || is_in_split ||
+-                               should_use_rounded_frame;
++  // Rime: in the page panel, the window material shows between split pages.
++  const bool show_background =
++      (drop_target_view_->GetVisible() || is_in_split ||
++       should_use_rounded_frame) &&
++      !(is_in_split && rime::ShouldShowPagePanelCard(*browser_view_));
+   layouts.child_layouts.emplace_back(background_view_.get(), show_background,
+                                      available_space);
+ 
+@@ -924,8 +927,10 @@
+       drop_target_view_->side() == MultiContentsDropTargetView::DropSide::BOTTOM;
+   const AttachedChromeEdges attached_chrome = GetAttachedChromeEdges();
+   const bool top_edge_is_window_edge = !attached_chrome.top;
++  // Rime: split pages in the page panel are cards with the panel's corners.
+   const bool can_use_system_corners =
+-      (is_in_split || should_round_single_contents) && !is_fullscreen;
++      (is_in_split || should_round_single_contents) && !is_fullscreen &&
++      !(is_in_split && rime::ShouldShowPagePanelCard(*browser_view_));
+   const bool leading_edge_is_window_edge =
+       !attached_chrome.leading && !is_drop_target_on_start;
+   const bool trailing_edge_is_window_edge =
+--- a/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+@@ -187,6 +187,24 @@
+       left = center - kRimePinnedPillWidth / 2 * scale;
+       right = center + kRimePinnedPillWidth / 2 * scale;
+     }
++    // Rime: the halves of a split form one pill, square where they meet,
++    // with a thin seam of the window material between them.
++    if (path_type != TabStyle::PathType::kHitTest && delegate_->IsSplit() &&
++        !delegate_->IsPinned()) {
++      constexpr float kSplitSeam = 2;
++      const float gap = 2 * extension_corner_radius -
++                        tab_style()->GetTabOverlap() * scale;
++      const float reach = std::max(0.0f, (gap - kSplitSeam * scale) / 2);
++      if (delegate_->IsLeftSplitTab()) {
++        right += reach;
++        top_right_corner_radius = 0;
++        bottom_right_corner_radius = 0;
++      } else if (delegate_->IsRightSplitTab()) {
++        left -= reach;
++        top_left_corner_radius = 0;
++        bottom_left_corner_radius = 0;
++      }
++    }
+     const int bottom = top + tab_height;
+ 
+     BrowserFrameView* const browser_frame_view =
+@@ -782,6 +800,12 @@
+ }
+ 
+ TabStyle::TabSelectionState HorizontalTabStyleViews::GetSelectionState() const {
++  // Rime: both halves of the active split are active; the one without focus
++  // looks selected, so the active page stands out.
++  if (delegate_->IsActive() && delegate_->IsSplit() && !delegate_->IsPinned() &&
++      !delegate_->IsFocusedInSplit()) {
++    return TabStyle::TabSelectionState::kSelected;
++  }
+   if (delegate_->IsActive()) {
+     return TabStyle::TabSelectionState::kActive;
+   }
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -205,6 +205,11 @@
+   }
+ 
+   bool IsSplit() const override { return tab_view_->split(); }
++  bool IsFocusedInSplit() const override {
++    const tabs::TabInterface* tab_interface = tab_view_->GetTabInterface();
++    return tab_interface ? tab_interface->IsActivated()
++                         : tab_view_->IsActive();
++  }
+   std::optional<split_tabs::SplitTabId> GetSplit() const override {
+     const tabs::TabInterface* tab_interface = tab_view_->GetTabInterface();
+     return tab_interface ? tab_interface->GetSplit() : std::nullopt;
+@@ -1236,8 +1241,8 @@
+ 
+   SetSelection(tab->IsSelected());
+   // The split paints the shared background and selection outline.
+-  if (orientation_ == TabStripOrientation::kVertical && pinned_ && split_ &&
+-      parent()) {
++  // Rime: and its halves change as the focus moves between them.
++  if (orientation_ == TabStripOrientation::kVertical && split_ && parent()) {
+     parent()->SchedulePaint();
+   }
+   UpdateTabData(tab_data_observer_->tab_data());
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -7,6 +7,7 @@
+ #include <optional>
+ #include <string>
+ 
++#include "base/i18n/rtl.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/rime/frame_chip_colors.h"
+ #include "chrome/browser/ui/views/rime/pinned_tile_style.h"
+@@ -28,6 +29,46 @@
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ 
++namespace {
++
++// Rime: the corners of a split's half where it meets the other half, which
++// are square, so the two halves read as one chip with a seam between them.
++struct SplitInnerCorners {
++  bool upper_left = false;
++  bool upper_right = false;
++  bool lower_right = false;
++  bool lower_left = false;
++};
++
++SplitInnerCorners GetSplitInnerCorners(const views::View* view) {
++  SplitInnerCorners corners;
++  const views::View* const parent = view->parent();
++  if (!parent) {
++    return corners;
++  }
++  // The split lays its halves out side by side, or stacked when the strip is
++  // narrow. It is sized before its halves, so reading its width is safe.
++  const bool first = view->x() == 0 && view->y() == 0;
++  const bool side_by_side =
++      first ? view->width() < parent->width() : view->x() > 0;
++  if (!side_by_side) {
++    corners.lower_left = corners.lower_right = first;
++    corners.upper_left = corners.upper_right = !first;
++    return corners;
++  }
++  // The halves are laid out from the leading edge, which is on the right in
++  // RTL unless the canvas is flipped.
++  bool inner_on_right = first;
++  if (base::i18n::IsRTL() && !view->GetFlipCanvasOnPaintForRTLUI()) {
++    inner_on_right = !inner_on_right;
++  }
++  corners.upper_right = corners.lower_right = inner_on_right;
++  corners.upper_left = corners.lower_left = !inner_on_right;
++  return corners;
++}
++
++}  // namespace
++
+ VerticalTabStyleViews::VerticalTabStyleViews(
+     std::unique_ptr<TabStyleViewDelegate> delegate)
+     : delegate_(std::move(delegate)) {
+@@ -67,6 +108,23 @@
+           ? corner_radius * scale
+           : corner_radius;
+ 
++  // Rime: the halves of a split are square where they meet.
++  if (delegate_->IsSplit() && !delegate_->IsPinned()) {
++    const SplitInnerCorners inner =
++        GetSplitInnerCorners(delegate_->GetView());
++    const auto radius = [&](bool square) {
++      const SkScalar r = square ? 0 : scaled_corner_radius;
++      return SkVector::Make(r, r);
++    };
++    const SkVector radii[4] = {radius(inner.upper_left),
++                               radius(inner.upper_right),
++                               radius(inner.lower_right),
++                               radius(inner.lower_left)};
++    SkRRect rrect;
++    rrect.setRectRadii(gfx::RectFToSkRect(bounds), radii);
++    return SkPath::RRect(rrect);
++  }
++
+   return SkPath::RRect(SkRRect::MakeRectXY(
+       gfx::RectFToSkRect(bounds), scaled_corner_radius, scaled_corner_radius));
+ }
+@@ -256,6 +314,12 @@
+ }
+ 
+ TabStyle::TabSelectionState VerticalTabStyleViews::GetSelectionState() const {
++  // Rime: both halves of the active split are active; the one without focus
++  // looks selected, so the active page stands out.
++  if (delegate_->IsActive() && delegate_->IsSplit() && !delegate_->IsPinned() &&
++      !delegate_->IsFocusedInSplit()) {
++    return TabStyle::TabSelectionState::kSelected;
++  }
+   if (delegate_->IsActive()) {
+     return TabStyle::TabSelectionState::kActive;
+   }
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -200,6 +200,9 @@
+            tab_->controller()->IsGroupCollapsed(group.value());
+   }
+   bool IsSplit() const override { return tab_->split().has_value(); }
++  bool IsFocusedInSplit() const override {
++    return tab_->controller()->IsActiveTab(tab_);
++  }
+   std::optional<split_tabs::SplitTabId> GetSplit() const override {
+     return tab_->split();
+   }
+@@ -1108,6 +1111,11 @@
+   alert_indicator_button_->OnParentTabButtonColorChanged();
+   alert_indicator_button_->UpdateEnabledForMuteToggle();
+   DeprecatedLayoutImmediately();
++  // Rime: the halves of a split look different as the focus moves between
++  // them, while both stay active.
++  if (split()) {
++    SchedulePaint();
++  }
+ }
+ 
+ bool Tab::ShouldEnableMuteToggle(int required_width) {
+--- a/chrome/browser/ui/views/tabs/tab_style_views.h
++++ b/chrome/browser/ui/views/tabs/tab_style_views.h
+@@ -67,6 +67,9 @@
+   // this will still return the rightmost tab which is needed when setting
+   // left/right insets and positioning.
+   virtual bool IsRightSplitTab() const = 0;
++  // Rime: whether this is the split's active page, the one that has focus.
++  // Both tabs of the active split are active.
++  virtual bool IsFocusedInSplit() const = 0;
+   virtual int GetTabCount() const = 0;
+ 
+   virtual const TabStyleViewDelegate* GetAdjacentTab(bool leading) const = 0;
