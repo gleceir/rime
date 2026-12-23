@@ -35,3 +35,6 @@ rime/tab-groups-polish.patch
 rime/tab-edge-hairline.patch
 rime/split-view-polish.patch
 rime/split-view-glass.patch
+rime/split-tab-float.patch
+rime/split-tab-click.patch
+rime/design-consistency.patch

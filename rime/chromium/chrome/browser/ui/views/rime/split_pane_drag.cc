@@ -462,6 +462,9 @@ void PaintSplitGrip(gfx::Canvas* canvas,
                           kTabCloseButtonCornerRadius, flags);
   }
   flags.setColor(SkColorSetA(foreground, hovered ? 0x99 : 0x59));
+  // A 2 DIP round dot is a smudge of half-lit pixels at 100%, so the dots
+  // are round only where they have the pixels for it.
+  const float dot_radius = canvas->image_scale() >= 2 ? kGripDot / 2 : 0.5f;
   const float left = std::round(center.x() - kGripWidth / 2);
   const float top = std::round(center.y() - kGripHeight / 2);
   for (int column = 0; column < 2; ++column) {
@@ -469,7 +472,7 @@ void PaintSplitGrip(gfx::Canvas* canvas,
       const gfx::RectF dot(left + column * (kGripDot + kGripSpacing),
                            top + row * (kGripDot + kGripSpacing), kGripDot,
                            kGripDot);
-      canvas->DrawRoundRect(dot, kGripDot / 2, flags);
+      canvas->DrawRoundRect(dot, dot_radius, flags);
     }
   }
 }

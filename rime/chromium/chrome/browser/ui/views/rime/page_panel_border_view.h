@@ -26,9 +26,10 @@ bool ShouldShowPagePanelCard(const BrowserView& browser_view);
 bool ShouldPlaceCaptionButtonsInPagePanel(const BrowserView& browser_view);
 
 // Sits behind the page panel and is one border thickness bigger on every side.
-// It paints the outline that hugs the panel's rounded edge and the divider
-// that shows through the gap the layout leaves between the toolbar and the
-// page. It ignores events, so the margins around the panel stay window frame.
+// It paints the panel's soft shadow and, on a light window, the faint edge
+// that hugs its rounded corners, both as for a split page's card, and the
+// divider that shows through the gap the layout leaves between the toolbar and
+// the page. It ignores events, so the margins around the panel stay window frame.
 class PagePanelBorderView : public views::View {
   METADATA_HEADER(PagePanelBorderView, views::View)
 

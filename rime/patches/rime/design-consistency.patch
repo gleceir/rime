@@ -1,0 +1,526 @@
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -8787,7 +8787,7 @@
+         Please try again later
+       </message>
+       <message name="IDS_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL" desc="The title of the menu item for showing the Customize Chrome side panel.">
+-        Customize Chrome
++        Customize Chromium
+       </message>
+       <if expr="use_titlecase">
+         <message name="IDS_SHOW_CUSTOMIZE_CHROME_TOOLBAR" desc="The title of the menu item for showing the toolbar section of the Customize Chrome side panel.">
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -912,7 +912,10 @@
+   }
+ 
+   private maybeRegisterCustomizeButtonHelpBubble_(): boolean {
+-    if (this.showCustomizeButton_ && !this.isFooterVisible_) {
++    // Rime: the page has no customize buttons to anchor the bubble to, and
++    // registering it without them throws, which stops the page drawing.
++    if (this.showCustomizeButton_ && !this.isFooterVisible_ &&
++        this.shadowRoot.querySelector('ntp-customize-buttons')) {
+       this.registerHelpBubble(
+           CUSTOMIZE_CHROME_BUTTON_ELEMENT_ID,
+           ['ntp-customize-buttons', '#customizeButton'], {fixed: true});
+--- a/chrome/browser/resources/tab_search/split_view/app.css
++++ b/chrome/browser/resources/tab_search/split_view/app.css
+@@ -38,9 +38,16 @@
+   }
+ }
+ 
++/* Rime: the title and the close button head the box, as a dialog's title
++ * bar does, rather than the button sitting alone in the page's corner. */
+ #header {
++  align-items: center;
++  box-sizing: border-box;
+   display: flex;
+-  flex-direction: column;
++  gap: 8px;
++  margin: 12vh auto 0;
++  padding-inline-start: 12px;
++  width: calc(min(100% - 2 * 16px, 480px));
+ }
+ 
+ #closeButton {
+@@ -48,19 +55,18 @@
+   --cr-icon-button-hover-background-color: var(--rime-split-row-hovered);
+   --cr-icon-button-icon-size: 16px;
+   --cr-icon-button-size: 28px;
+-  align-self: flex-end;
+   border-radius: 8px;
+-  margin: 12px;
++  margin: 0;
++  order: 1;
+ }
+ 
+ .title {
+-  align-self: center;
+   color: var(--rime-split-text-dimmed);
++  flex: 1;
+   font-size: 13px;
+   font-weight: 500;
+   line-height: 20px;
+-  margin: 12vh 16px 0;
+-  text-align: center;
++  min-width: 0;
+ }
+ 
+ .tab-list:not([hidden]) {
+@@ -70,7 +76,7 @@
+   box-sizing: border-box;
+   display: flex;
+   margin: 12px auto;
+-  max-height: calc(100% - 12vh - 40px - 52px - 2 * 12px);
++  max-height: calc(100% - 12vh - 28px - 2 * 12px);
+   padding: 6px;
+   width: calc(min(100% - 2 * 16px, 480px));
+ }
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -324,6 +324,73 @@
+ // Native right-click tab context menus on macOS use Title Case (`_MAC` string
+ // variants) to follow Apple Human Interface Guidelines (HIG), while other
+ // platforms use sentence case.
++namespace {
++
++// Rime: every row of a tab's menu has an icon, as the app menu's rows do, so
++// the labels line up in one column.
++constexpr bool kRimeTabMenuIcons = true;
++
++const gfx::VectorIcon* GetRimeTabMenuIcon(int command_id, bool muted) {
++  switch (command_id) {
++    case TabStripModel::CommandNewTabToRight:
++      return &kAddIcon;
++    case TabStripModel::CommandAddToSplit:
++    case TabStripModel::CommandArrangeSplit:
++    case TabStripModel::CommandSwapWithActiveSplit:
++      return &kSplitSceneIcon;
++    case TabStripModel::CommandAddToNewGroup:
++    case TabStripModel::CommandAddToExistingGroup:
++      return &kLibraryAddIcon;
++    case TabStripModel::CommandRemoveFromGroup:
++      return &kUngroupIcon;
++    case TabStripModel::CommandMoveTabsToNewWindow:
++    case TabStripModel::CommandMoveToExistingWindow:
++      return &kOpenInNewIcon;
++    case TabStripModel::CommandOpenInContainer:
++      return &kAccountBoxIcon;
++    case TabStripModel::CommandCopyURL:
++      return &vector_icons::kLinkIcon;
++    case TabStripModel::CommandReturnToPinnedUrl:
++      return &vector_icons::kUndoIcon;
++    case TabStripModel::CommandUseCurrentUrlAsPinnedUrl:
++      return &views::kKeepIcon;
++    case TabStripModel::CommandReload:
++      return &vector_icons::kRefreshIcon;
++    case TabStripModel::CommandDuplicate:
++      return &vector_icons::kContentCopyIcon;
++    case TabStripModel::CommandToggleTabMuted:
++      return muted ? &vector_icons::kVolumeUpIcon
++                   : &vector_icons::kVolumeOffIcon;
++    case TabStripModel::CommandDiscard:
++      return &kSpeedIcon;
++    case TabStripModel::CommandCloseTab:
++      return &vector_icons::kCloseIcon;
++    case TabStripModel::CommandCloseOtherTabs:
++    case TabStripModel::CommandCloseTabsToLeft:
++    case TabStripModel::CommandCloseTabsToRight:
++      return &kTabCloseIcon;
++    default:
++      return nullptr;
++  }
++}
++
++void FillRimeTabMenuIcons(ui::SimpleMenuModel* model, bool muted) {
++  for (size_t i = 0; i < model->GetItemCount(); ++i) {
++    if (model->GetTypeAt(i) == ui::MenuModel::TYPE_SEPARATOR ||
++        !model->GetIconAt(i).IsEmpty()) {
++      continue;
++    }
++    if (const gfx::VectorIcon* icon =
++            GetRimeTabMenuIcon(model->GetCommandIdAt(i), muted)) {
++      model->SetIcon(i, ui::ImageModel::FromVectorIcon(
++                            *icon, ui::kColorMenuIcon,
++                            ui::SimpleMenuModel::kDefaultIconSize));
++    }
++  }
++}
++
++}  // namespace
++
+ void TabMenuModel::Build(tabs::TabHandle context_tab) {
+   tabs::TabInterface* context_tab_ptr = context_tab.Get();
+   const std::vector<tabs::TabHandle> tabs =
+@@ -429,7 +496,7 @@
+     if (std::optional<size_t> focus_index =
+             GetIndexOfCommandId(TabStripModel::CommandToggleFocusGroup)) {
+       SetElementIdentifierAt(*focus_index, kFocusSelectionMenuItem);
+-      if (features::IsMenuSimplificationEnabled()) {
++      if (kRimeTabMenuIcons) {
+         SetIcon(*focus_index, ui::ImageModel::FromVectorIcon(
+                                   kFilterTiltShiftIcon, ui::kColorMenuIcon,
+                                   ui::SimpleMenuModel::kDefaultIconSize));
+@@ -447,7 +514,7 @@
+                l10n_util::GetPluralStringFUTF16(IDS_TAB_CXMENU_ADD_TAB_TO_GROUP,
+                                                 num_tabs),
+                add_to_existing_group_submenu_.get());
+-    if (features::IsMenuSimplificationEnabled()) {
++    if (kRimeTabMenuIcons) {
+       SetIconForCommandId(
+           TabStripModel::CommandAddToExistingGroup,
+           ui::ImageModel::FromVectorIcon(
+@@ -461,7 +528,7 @@
+             l10n_util::GetPluralStringFUTF16(
+                 IDS_TAB_CXMENU_ADD_TAB_TO_NEW_GROUP, num_tabs));
+     SetElementIdentifierAt(GetItemCount() - 1, kAddToNewGroupItemIdentifier);
+-    if (features::IsMenuSimplificationEnabled()) {
++    if (kRimeTabMenuIcons) {
+       SetIconForCommandId(
+           TabStripModel::CommandAddToNewGroup,
+           ui::ImageModel::FromVectorIcon(
+@@ -493,7 +560,7 @@
+                l10n_util::GetPluralStringFUTF16(
+                    IDS_TAB_CXMENU_MOVETOANOTHERWINDOW, num_tabs),
+                add_to_existing_window_submenu_.get());
+-    if (features::IsMenuSimplificationEnabled()) {
++    if (kRimeTabMenuIcons) {
+       SetIconForCommandId(
+           TabStripModel::CommandMoveToExistingWindow,
+           ui::ImageModel::FromVectorIcon(
+@@ -505,7 +572,7 @@
+     AddItem(TabStripModel::CommandMoveTabsToNewWindow,
+             l10n_util::GetPluralStringFUTF16(
+                 IDS_TAB_CXMENU_MOVE_TABS_TO_NEW_WINDOW, num_tabs));
+-    if (features::IsMenuSimplificationEnabled()) {
++    if (kRimeTabMenuIcons) {
+       SetIconForCommandId(
+           TabStripModel::CommandMoveTabsToNewWindow,
+           ui::ImageModel::FromVectorIcon(
+@@ -545,7 +612,7 @@
+       TabStripModel::CommandTogglePinned,
+       will_pin ? IDS_TAB_CXMENU_PIN_TAB : IDS_TAB_CXMENU_UNPIN_TAB);
+ 
+-  if (features::IsMenuSimplificationEnabled()) {
++  if (kRimeTabMenuIcons) {
+     SetIconForCommandId(
+         TabStripModel::CommandTogglePinned,
+         ui::ImageModel::FromVectorIcon(
+@@ -613,7 +680,7 @@
+     AddItem(TabStripModel::CommandToggleSiteMuted, mute_label);
+   }
+ 
+-  if (features::IsMenuSimplificationEnabled()) {
++  if (kRimeTabMenuIcons) {
+     SetIconForCommandId(
+         TabStripModel::CommandToggleSiteMuted,
+         ui::ImageModel::FromVectorIcon(
+@@ -740,6 +807,9 @@
+   SetEnabledAt(GetItemCount() - 1,
+                tab_strip_->IsContextMenuCommandEnabled(
+                    context_tab, TabStripModel::CommandCloseTabsToRight));
++
++  // Rime: the rows Chromium leaves without an icon get one.
++  FillRimeTabMenuIcons(this, context_tab_ptr->GetContents()->IsAudioMuted());
+ }
+ 
+ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(TabMenuModel,
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -784,6 +784,8 @@
+ 
+   // Hover state is handled by the parent if it is split.
+   if (split_) {
++    // Rime: but each half shows its own close button while it is hovered.
++    InvalidateLayout();
+     return;
+   }
+   // Windows synthesizes mouse events if the user does a touch drag.
+@@ -800,6 +802,7 @@
+ 
+   // Hover state is handled by the parent if it is split.
+   if (split_) {
++    InvalidateLayout();
+     return;
+   }
+ 
+--- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
+@@ -199,6 +199,14 @@
+       return TabView().active_ && hovered_or_focused;
+     }
+ 
++    // Rime: a split's halves are narrow, and both count as active and as
++    // hovered together, so each shows its close button only while the pointer
++    // is over that half, which leaves its title the room.
++    if (TabView().split_) {
++      return TabView().IsMouseHovered() || TabView().HasFocus() ||
++             (TabView().close_button_ && TabView().close_button_->HasFocus());
++    }
++
+     return TabView().active_ || hovered_or_focused;
+   }
+ 
+--- a/chrome/browser/ui/views/toolbar/app_menu.cc
++++ b/chrome/browser/ui/views/toolbar/app_menu.cc
+@@ -1059,15 +1059,35 @@
+   }
+ }
+ 
++namespace {
++
++// Rime: the menu button can sit at the window's left, in the sidebar, where a
++// menu aligned to its right edge would open out past the window. The menu
++// opens toward the window's middle from whichever side the button is on.
++views::MenuAnchorPosition GetRimeAppMenuAnchor(views::Widget* parent,
++                                               const gfx::Rect& anchor) {
++  if (!parent) {
++    return views::MenuAnchorPosition::kTopRight;
++  }
++  const gfx::Rect window = parent->GetWindowBoundsInScreen();
++  return anchor.CenterPoint().x() < window.CenterPoint().x()
++             ? views::MenuAnchorPosition::kTopLeft
++             : views::MenuAnchorPosition::kTopRight;
++}
++
++}  // namespace
++
+ void AppMenu::RunMenu(views::MenuButtonController* host,
+                       ui::mojom::MenuSourceType source_type) {
+   base::RecordAction(UserMetricsAction("ShowAppMenu"));
+   UMA_HISTOGRAM_ENUMERATION("WrenchMenu.MenuAction", MENU_ACTION_MENU_OPENED,
+                             LIMIT_MENU_ACTION);
+ 
+-  menu_runner_->RunMenuAt(host->button()->GetWidget(), host,
+-                          host->button()->GetAnchorBoundsInScreen(),
+-                          views::MenuAnchorPosition::kTopRight, source_type,
++  const gfx::Rect anchor = host->button()->GetAnchorBoundsInScreen();
++  menu_runner_->RunMenuAt(host->button()->GetWidget(), host, anchor,
++                          GetRimeAppMenuAnchor(host->button()->GetWidget(),
++                                               anchor),
++                          source_type,
+                           /*native_view_for_gestures=*/gfx::NativeView(),
+                           /*corners=*/std::nullopt,
+                           "Chrome.AppMenu.MenuHostInitToNextFramePresented");
+@@ -1081,7 +1101,8 @@
+                             LIMIT_MENU_ACTION);
+ 
+   menu_runner_->RunMenuAt(parent, nullptr, anchor_screen_bounds,
+-                          views::MenuAnchorPosition::kTopRight, source_type,
++                          GetRimeAppMenuAnchor(parent, anchor_screen_bounds),
++                          source_type,
+                           /*native_view_for_gestures=*/gfx::NativeView(),
+                           /*corners=*/std::nullopt,
+                           "Chrome.AppMenu.MenuHostInitToNextFramePresented");
+--- a/ui/base/accelerators/accelerator.cc
++++ b/ui/base/accelerators/accelerator.cc
+@@ -365,8 +365,9 @@
+     case VKEY_F11:
+       string_id = IDS_APP_F11_KEY;
+       break;
+-#if !BUILDFLAG(IS_MAC)
++#if !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_WIN)
+     // On Mac, commas and periods are used literally in accelerator text.
++    // Rime: on Windows too, as Windows' own apps show them: "Ctrl+,".
+     case VKEY_OEM_COMMA:
+       string_id = IDS_APP_COMMA_KEY;
+       break;
+--- a/ui/color/ref_color_mixer.cc
++++ b/ui/color/ref_color_mixer.cc
+@@ -27,37 +27,40 @@
+ void AddBaselinePalette(ColorProvider* provider,
+                         ColorProviderKey::ColorMode color_mode) {
+   ColorMixer& mixer = provider->AddMixer();
++  // Rime: the primary tones are Rime's teal, #2A84A4 at 40 (the light
++  // accent) and #5CB8D6 at 80 (the dark one), in place of Chromium's blue.
+   mixer[kColorRefPrimary0] = {SkColorSetRGB(0x00, 0x00, 0x00)};
+-  mixer[kColorRefPrimary10] = {SkColorSetRGB(0x00, 0x11, 0x59)};
+-  mixer[kColorRefPrimary20] = {SkColorSetRGB(0x00, 0x21, 0x8D)};
+-  mixer[kColorRefPrimary25] = {SkColorSetRGB(0x00, 0x29, 0xA8)};
+-  mixer[kColorRefPrimary30] = {SkColorSetRGB(0x12, 0x35, 0xBA)};
+-  mixer[kColorRefPrimary40] = {SkColorSetRGB(0x35, 0x51, 0xD2)};
+-  mixer[kColorRefPrimary50] = {SkColorSetRGB(0x51, 0x6B, 0xEC)};
+-  mixer[kColorRefPrimary60] = {SkColorSetRGB(0x70, 0x87, 0xFF)};
+-  mixer[kColorRefPrimary70] = {SkColorSetRGB(0x95, 0xA6, 0xFF)};
+-  mixer[kColorRefPrimary80] = {SkColorSetRGB(0xBA, 0xC3, 0xFF)};
+-  mixer[kColorRefPrimary90] = {SkColorSetRGB(0xDE, 0xE1, 0xFF)};
+-  mixer[kColorRefPrimary95] = {SkColorSetRGB(0xF0, 0xEF, 0xFF)};
+-  mixer[kColorRefPrimary99] = {SkColorSetRGB(0xFE, 0xFB, 0xFF)};
++  mixer[kColorRefPrimary10] = {SkColorSetRGB(0x02, 0x25, 0x31)};
++  mixer[kColorRefPrimary20] = {SkColorSetRGB(0x01, 0x43, 0x56)};
++  mixer[kColorRefPrimary25] = {SkColorSetRGB(0x03, 0x52, 0x6A)};
++  mixer[kColorRefPrimary30] = {SkColorSetRGB(0x05, 0x63, 0x7E)};
++  mixer[kColorRefPrimary40] = {SkColorSetRGB(0x2A, 0x84, 0xA4)};
++  mixer[kColorRefPrimary50] = {SkColorSetRGB(0x37, 0x91, 0xB0)};
++  mixer[kColorRefPrimary60] = {SkColorSetRGB(0x44, 0x9E, 0xBD)};
++  mixer[kColorRefPrimary70] = {SkColorSetRGB(0x50, 0xAB, 0xC9)};
++  mixer[kColorRefPrimary80] = {SkColorSetRGB(0x5C, 0xB8, 0xD6)};
++  mixer[kColorRefPrimary90] = {SkColorSetRGB(0xB4, 0xDB, 0xEA)};
++  mixer[kColorRefPrimary95] = {SkColorSetRGB(0xDA, 0xED, 0xF5)};
++  mixer[kColorRefPrimary99] = {SkColorSetRGB(0xF8, 0xFB, 0xFD)};
+   mixer[kColorRefPrimary100] = {SkColorSetRGB(0xFF, 0xFF, 0xFF)};
+ 
++  // Rime: Chromium's secondary tones, turned to the teal's hue.
+   mixer[kColorRefSecondary0] = {SkColorSetRGB(0x00, 0x00, 0x00)};
+-  mixer[kColorRefSecondary10] = {SkColorSetRGB(0x17, 0x1A, 0x2C)};
+-  mixer[kColorRefSecondary12] = {SkColorSetRGB(0x1B, 0x1F, 0x30)};
+-  mixer[kColorRefSecondary15] = {SkColorSetRGB(0x22, 0x25, 0x37)};
+-  mixer[kColorRefSecondary20] = {SkColorSetRGB(0x2C, 0x2F, 0x42)};
+-  mixer[kColorRefSecondary25] = {SkColorSetRGB(0x37, 0x3A, 0x4D)};
+-  mixer[kColorRefSecondary30] = {SkColorSetRGB(0x43, 0x46, 0x59)};
+-  mixer[kColorRefSecondary35] = {SkColorSetRGB(0x4E, 0x51, 0x65)};
+-  mixer[kColorRefSecondary40] = {SkColorSetRGB(0x5A, 0x5D, 0x72)};
+-  mixer[kColorRefSecondary50] = {SkColorSetRGB(0x73, 0x76, 0x8B)};
+-  mixer[kColorRefSecondary60] = {SkColorSetRGB(0x8D, 0x8F, 0xA6)};
+-  mixer[kColorRefSecondary70] = {SkColorSetRGB(0xA8, 0xAA, 0xC1)};
+-  mixer[kColorRefSecondary80] = {SkColorSetRGB(0xC3, 0xC5, 0xDD)};
+-  mixer[kColorRefSecondary90] = {SkColorSetRGB(0xDF, 0xE1, 0xF9)};
+-  mixer[kColorRefSecondary95] = {SkColorSetRGB(0xF0, 0xEF, 0xFF)};
+-  mixer[kColorRefSecondary99] = {SkColorSetRGB(0xFE, 0xFB, 0xFF)};
++  mixer[kColorRefSecondary10] = {SkColorSetRGB(0x00, 0x1E, 0x29)};
++  mixer[kColorRefSecondary12] = {SkColorSetRGB(0x04, 0x23, 0x2E)};
++  mixer[kColorRefSecondary15] = {SkColorSetRGB(0x0A, 0x29, 0x35)};
++  mixer[kColorRefSecondary20] = {SkColorSetRGB(0x16, 0x34, 0x40)};
++  mixer[kColorRefSecondary25] = {SkColorSetRGB(0x23, 0x3F, 0x4B)};
++  mixer[kColorRefSecondary30] = {SkColorSetRGB(0x30, 0x4B, 0x57)};
++  mixer[kColorRefSecondary35] = {SkColorSetRGB(0x3A, 0x56, 0x63)};
++  mixer[kColorRefSecondary40] = {SkColorSetRGB(0x46, 0x62, 0x70)};
++  mixer[kColorRefSecondary50] = {SkColorSetRGB(0x60, 0x7B, 0x88)};
++  mixer[kColorRefSecondary60] = {SkColorSetRGB(0x77, 0x95, 0xA3)};
++  mixer[kColorRefSecondary70] = {SkColorSetRGB(0x93, 0xB0, 0xBE)};
++  mixer[kColorRefSecondary80] = {SkColorSetRGB(0xAD, 0xCB, 0xDA)};
++  mixer[kColorRefSecondary90] = {SkColorSetRGB(0xC9, 0xE7, 0xF6)};
++  mixer[kColorRefSecondary95] = {SkColorSetRGB(0xE0, 0xF4, 0xFE)};
++  mixer[kColorRefSecondary99] = {SkColorSetRGB(0xF9, 0xFD, 0xFF)};
+   mixer[kColorRefSecondary100] = {SkColorSetRGB(0xFF, 0xFF, 0xFF)};
+ 
+   mixer[kColorRefTertiary0] = {SkColorSetRGB(0x00, 0x00, 0x00)};
+--- a/ui/views/BUILD.gn
++++ b/ui/views/BUILD.gn
+@@ -825,6 +825,8 @@
+     ]
+     sources += [
+       "controls/menu/menu_config_win.cc",
++      "controls/menu/rime_menu_acrylic_win.cc",
++      "controls/menu/rime_menu_acrylic_win.h",
+       "controls/menu/native_menu_win.cc",
+       "widget/widget_hwnd_utils.cc",
+       "win/fullscreen_handler.cc",
+--- a/ui/views/controls/menu/menu_config_win.cc
++++ b/ui/views/controls/menu/menu_config_win.cc
+@@ -9,6 +9,7 @@
+ #include <Vssym32.h>
+ 
+ #include "ui/gfx/system_fonts_win.h"
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
+ 
+ namespace views {
+ 
+@@ -25,7 +26,10 @@
+   separator_upper_height = 5;
+   separator_lower_height = 7;
+ 
+-  use_bubble_border = corner_radius > 0;
++  // Rime: on acrylic, the platform rounds menus and draws their shadow, as it
++  // does for the system's own. A bubble border's shadow would sit inside the
++  // menu's window, where the acrylic would show behind it too.
++  use_bubble_border = corner_radius > 0 && !rime::ShouldUseAcrylicMenus();
+ }
+ 
+ }  // namespace views
+--- a/ui/views/controls/menu/menu_host.cc
++++ b/ui/views/controls/menu/menu_host.cc
+@@ -20,8 +20,11 @@
+ #include "ui/base/ime/input_method.h"
+ #include "ui/base/ime/text_input_client.h"
+ #include "ui/base/ui_base_types.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
+ #include "ui/compositor/compositor.h"
+ #include "ui/events/gestures/gesture_recognizer.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/insets.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/native_ui_types.h"
+@@ -37,6 +40,10 @@
+ #include "ui/views/widget/native_widget_private.h"
+ #include "ui/views/widget/widget.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
++
+ #if defined(USE_AURA)
+ #include "ui/aura/client/aura_constants.h"
+ #include "ui/aura/window.h"
+@@ -190,7 +197,17 @@
+     params.activatable = Widget::InitParams::Activatable::kYes;
+   }
+ 
++  const bool translucent =
++      params.opacity == Widget::InitParams::WindowOpacity::kTranslucent;
+   Init(std::move(params));
++#if BUILDFLAG(IS_WIN)
++  // Rime: rounded menus stand on Windows' acrylic.
++  if (translucent && !bubble_border) {
++    rime::ApplyMenuAcrylic(this,
++                           color_utils::IsDark(GetColorProvider()->GetColor(
++                               ui::kColorMenuBackground)));
++  }
++#endif
+   std::optional<std::string> show_menu_host_duration_histogram =
+       menu_controller->TakeShowMenuHostDurationHistogram();
+   CHECK(!menu_controller->TakeShowMenuHostDurationHistogram().has_value());
+@@ -320,6 +337,10 @@
+   }
+ 
+   HideMenuHost();
++#if BUILDFLAG(IS_WIN)
++  // Rime: the material goes before the window does.
++  rime::ReleaseMenuAcrylic(this);
++#endif
+   submenu_ = nullptr;
+ #if defined(USE_AURA)
+   pre_dispatch_handler_.reset();
+@@ -380,6 +401,9 @@
+     // the SubmenuView to drop references to us.
+     submenu_->MenuHostDestroyed();
+   }
++#if BUILDFLAG(IS_WIN)
++  rime::ReleaseMenuAcrylic(this);
++#endif
+   Widget::OnNativeWidgetDestroyed();
+ }
+ 
+--- a/ui/views/controls/menu/menu_scroll_view_container.cc
++++ b/ui/views/controls/menu/menu_scroll_view_container.cc
+@@ -51,6 +51,11 @@
+ #include "chromeos/constants/chromeos_features.h"
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++#if BUILDFLAG(IS_WIN)
++#include "ui/gfx/color_utils.h"
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
++
+ namespace views {
+ 
+ namespace {
+@@ -628,6 +633,17 @@
+   ui::NativeTheme::MenuBackgroundExtraParams menu_background;
+   menu_background.corner_radius = GetCornerRadius();
+   const auto* const color_provider = GetColorProvider();
++#if BUILDFLAG(IS_WIN)
++  // Rime: on acrylic, the menu's color is a tint over it, as in the system's
++  // own menus. The platform rounds the window's corners.
++  if (!border_color_id_.has_value() && rime::MenuHasAcrylic(GetWidget())) {
++    const SkColor color = color_provider->GetColor(ui::kColorMenuBackground);
++    canvas->DrawColor(
++        SkColorSetA(color, color_utils::IsDark(color) ? 0x66 : 0x99),
++        SkBlendMode::kSrc);
++    return;
++  }
++#endif
+   if (border_color_id_.has_value()) {
+     cc::PaintFlags flags;
+     flags.setAntiAlias(true);

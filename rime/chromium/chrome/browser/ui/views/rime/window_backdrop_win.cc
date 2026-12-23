@@ -17,6 +17,7 @@
 #include "chrome/browser/ui/views/rime/window_backdrop_switches.h"
 #include "chrome/browser/ui/views/rime/winui_backdrop_win.h"
 #include "ui/gfx/color_utils.h"
+#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
 
 namespace rime {
 namespace {
@@ -78,6 +79,24 @@ void SetDwmBackdrop(HWND hwnd, DWM_SYSTEMBACKDROP_TYPE backdrop) {
   }
 }
 
+// A menu's material: the WinUI acrylic, which, unlike DWM's, keeps drawing in
+// a window that isn't active, as a menu never is.
+bool AttachMenuBackdrop(HWND hwnd, bool dark) {
+  if (GetWinUIBackdrop(hwnd)) {
+    return true;
+  }
+  std::unique_ptr<WinUIBackdrop> backdrop = WinUIBackdrop::Create(hwnd, dark);
+  if (!backdrop) {
+    return false;
+  }
+  GetWinUIBackdrops()[hwnd] = std::move(backdrop);
+  return true;
+}
+
+void ReleaseMenuBackdrop(HWND hwnd) {
+  GetWinUIBackdrops().erase(hwnd);
+}
+
 }  // namespace
 
 bool SupportsSystemBackdrop() {
@@ -88,6 +107,11 @@ void SetSystemBackdrop(HWND hwnd, bool enabled) {
   if (!hwnd || !SupportsSystemBackdrop()) {
     return;
   }
+  // Menus stand on acrylic when the windows they open from do.
+  views::rime::SetMenuBackdropHooks(
+      enabled ? views::rime::MenuBackdropHooks{&AttachMenuBackdrop,
+                                               &ReleaseMenuBackdrop}
+              : views::rime::MenuBackdropHooks());
 
   if (!enabled) {
     ReleaseSystemBackdrop(hwnd);

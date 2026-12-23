@@ -146,20 +146,28 @@ void PageColorController::Update() {
     browser_view_->InvalidateLayout();
   }
 
-  // The new tab page is drawn straight onto the panel. A split view keeps
-  // both pages opaque.
-  content::WebContents* const contents = web_contents();
-  const bool transparent_page =
-      glass && contents && (IsNewTabPageUrl(contents->GetLastCommittedURL()) ||
-                            IsNewTabPageUrl(contents->GetVisibleURL()));
+  // The new tab page is drawn straight onto the panel. In a split view the
+  // other pages stay opaque, but a new tab page still has nothing of its own
+  // behind it, so it stands on the window material as it does alone, rather
+  // than on white.
+  auto is_new_tab_page = [](content::WebContents* page) {
+    return page && (IsNewTabPageUrl(page->GetLastCommittedURL()) ||
+                    IsNewTabPageUrl(page->GetVisibleURL()));
+  };
+  const bool split_on_material =
+      browser_view_->IsInSplitView() && CanColorPanel() &&
+      helium::ShouldUseNativeFrameMaterials(browser_view_.get());
   if (MultiContentsView* const multi = browser_view_->multi_contents_view()) {
-    ContentsWebView* const active = multi->GetActiveContentsView();
-    ContentsWebView* const inactive = multi->GetInactiveContentsView();
-    if (active) {
-      active->SetBackgroundVisible(!transparent_page);
-    }
-    if (inactive) {
-      inactive->SetBackgroundVisible(true);
+    for (ContentsWebView* const view :
+         {multi->GetActiveContentsView(), multi->GetInactiveContentsView()}) {
+      if (!view) {
+        continue;
+      }
+      const bool on_glass = view == multi->GetActiveContentsView()
+                                ? glass || split_on_material
+                                : split_on_material;
+      view->SetBackgroundVisible(
+          !(on_glass && is_new_tab_page(view->web_contents())));
     }
   }
 }

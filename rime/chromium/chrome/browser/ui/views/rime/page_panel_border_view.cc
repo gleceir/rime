@@ -4,6 +4,7 @@
 #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
 
 #include <algorithm>
+#include <vector>
 
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
@@ -12,6 +13,7 @@
 #include "chrome/browser/ui/views/helium/zen_mode_state.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
 #include "chrome/browser/ui/views/rime/page_color.h"
+#include "chrome/browser/ui/views/rime/split_view_style.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkRRect.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -21,6 +23,9 @@
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
+#include "ui/gfx/scoped_canvas.h"
+#include "ui/gfx/shadow_value.h"
+#include "ui/gfx/skia_paint_util.h"
 
 namespace rime {
 
@@ -87,8 +92,6 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
   if (!color_provider) {
     return;
   }
-  const SkColor border_color =
-      color_provider->GetColor(ui::kColorSysStateHoverOnSubtle);
   const SkColor panel_color = color_provider->GetColor(kColorToolbar);
 
   gfx::RectF inner(GetLocalBounds());
@@ -101,12 +104,6 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
     }
     inner.set_height(*split_card_bottom_ - inner.y());
   }
-  gfx::RectF outer = inner;
-  outer.Outset(kPagePanelBorderThickness);
-  const SkRRect outer_rrect = SkRRect::MakeRectXY(
-      gfx::RectFToSkRect(outer),
-      kPagePanelCornerRadius + kPagePanelBorderThickness,
-      kPagePanelCornerRadius + kPagePanelBorderThickness);
   const SkRRect inner_rrect =
       SkRRect::MakeRectXY(gfx::RectFToSkRect(inner), kPagePanelCornerRadius,
                           kPagePanelCornerRadius);
@@ -123,17 +120,42 @@ void PagePanelBorderView::OnPaint(gfx::Canvas* canvas) {
                        : panel_color);
   canvas->sk_canvas()->drawRRect(inner_rrect, flags);
 
-  // The outline: the ring between the two rounded rects.
-  flags.setColor(border_color);
-  canvas->sk_canvas()->drawDRRect(outer_rrect, inner_rrect, flags);
+  // No outline, as for the split pages' cards: the same soft shadow, kept off
+  // the card so it doesn't show through a translucent page, and on a light
+  // window the same barely-there edge.
+  {
+    gfx::ScopedCanvas scoped_canvas(canvas);
+    canvas->sk_canvas()->clipRRect(inner_rrect, SkClipOp::kDifference, true);
+    std::vector<gfx::ShadowValue> shadows;
+    for (const SplitPaneShadow& layer :
+         GetSplitPaneShadows(*color_provider, /*active=*/true)) {
+      shadows.emplace_back(gfx::Vector2d(0, layer.y), layer.blur,
+                           SkColorSetA(SK_ColorBLACK, layer.alpha));
+    }
+    cc::PaintFlags shadow_flags;
+    shadow_flags.setAntiAlias(true);
+    shadow_flags.setColor(SK_ColorBLACK);
+    shadow_flags.setLooper(gfx::CreateShadowDrawLooper(shadows));
+    canvas->sk_canvas()->drawRRect(inner_rrect, shadow_flags);
+  }
+  const SkColor edge_color = GetSplitPaneEdgeColor(*color_provider);
+  if (SkColorGetA(edge_color)) {
+    gfx::RectF outer = inner;
+    outer.Outset(kPagePanelBorderThickness);
+    const SkRRect outer_rrect = SkRRect::MakeRectXY(
+        gfx::RectFToSkRect(outer),
+        kPagePanelCornerRadius + kPagePanelBorderThickness,
+        kPagePanelCornerRadius + kPagePanelBorderThickness);
+    flags.setColor(edge_color);
+    canvas->sk_canvas()->drawDRRect(outer_rrect, inner_rrect, flags);
+  }
 
-  // In split view the divider can be the card's bottom edge, where the
-  // outline already runs.
+  // In split view the divider can be the card's bottom edge, which needs no
+  // line of its own.
   if (!glass && !divider_bounds_.IsEmpty() &&
       divider_bounds_.bottom() <= inner.bottom()) {
     // A faint line of the toolbar's own contrast color, so it shows on a
-    // toolbar in the page's color too. About half the outline's strength, as
-    // in Aside.
+    // toolbar in the page's color too, as in Aside.
     const SkColor divider_color = color_utils::IsDark(panel_color)
                                       ? SkColorSetA(SK_ColorWHITE, 0x14)
                                       : SkColorSetA(SK_ColorBLACK, 0x14);

@@ -27,6 +27,7 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
+#include "chrome/browser/ui/views/rime/split_view_style.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/input/native_web_keyboard_event.h"
 #include "components/split_tabs/split_tab_visual_data.h"
@@ -54,6 +55,7 @@
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/color_utils.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
@@ -103,6 +105,24 @@ gfx::ShadowValues GetCardShadows() {
       SkColorSetA(SK_ColorBLACK, 0x29));
 }
 
+// The buttons' chips. Over the dimmed page, a dark theme's background color is
+// nearly the page's own, so on dark the chips are a step brighter than what
+// is behind them, as the sidebar's chips are on the acrylic.
+class PeekButtonBackground : public views::Background {
+ public:
+  void Paint(gfx::Canvas* canvas, views::View* view) const override {
+    const SkColor color =
+        view->GetColorProvider()->GetColor(ui::kColorPrimaryBackground);
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(color_utils::IsDark(color)
+                       ? SkColorSetA(SK_ColorWHITE, 0x2E)
+                       : color);
+    canvas->DrawRoundRect(gfx::RectF(view->GetLocalBounds()),
+                          kButtonSize / 2.0f, flags);
+  }
+};
+
 std::unique_ptr<views::ImageButton> CreatePeekButton(
     base::RepeatingClosure callback,
     const gfx::VectorIcon& icon,
@@ -111,8 +131,7 @@ std::unique_ptr<views::ImageButton> CreatePeekButton(
       views::CreateVectorImageButtonWithNativeTheme(std::move(callback), icon,
                                                     kButtonIconSize);
   button->SetPreferredSize(gfx::Size(kButtonSize, kButtonSize));
-  button->SetBackground(views::CreateRoundedRectBackground(
-      ui::kColorPrimaryBackground, kButtonSize / 2));
+  button->SetBackground(std::make_unique<PeekButtonBackground>());
   views::InstallCircleHighlightPathGenerator(button.get());
   const std::u16string label = l10n_util::GetStringUTF16(tooltip_id);
   button->SetTooltipText(label);
@@ -234,9 +253,13 @@ class PeekOverlay : public views::View {
     canvas->sk_canvas()->drawRRect(inner_rrect, flags);
     flags.setLooper(nullptr);
 
-    // The same faint outline as the page panel's.
-    flags.setColor(color_provider->GetColor(ui::kColorSysStateHoverOnSubtle));
-    canvas->sk_canvas()->drawDRRect(outer_rrect, inner_rrect, flags);
+    // No outline, as for the page panel: on a light window only the same
+    // barely-there edge.
+    const SkColor edge_color = GetSplitPaneEdgeColor(*color_provider);
+    if (SkColorGetA(edge_color)) {
+      flags.setColor(edge_color);
+      canvas->sk_canvas()->drawDRRect(outer_rrect, inner_rrect, flags);
+    }
   }
 
   bool OnMousePressed(const ui::MouseEvent& event) override {

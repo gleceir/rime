@@ -61,6 +61,8 @@ ICONS = [
 STRAIGHT = 1  # Made of straight lines: moves by whole DIPs only.
 FLIP = 2  # Mirrored in right-to-left UI (FLIPS_IN_RTL), as the original was.
 ROTATE = 4  # Turned 90 degrees clockwise (the vertical "more" dots).
+DOUBLE = 8  # Drawn twice side by side (a double chevron, which Segoe Fluent
+            # Icons lacks).
 
 # Chromium icons replaced by a Fluent glyph, for --icon-files:
 # (.icon path in the Chromium tree, canvas size, codepoint, glyph size, flags,
@@ -128,6 +130,20 @@ ICON_FILES = [
     ("components/vector_icons/content_copy.icon", 24, 0xE8C8, 19.2, 0, "Copy"),
     ("chrome/app/vector_icons/delete.icon", 20, 0xE74D, 16, 0, "Delete"),
     ("ui/views/vector_icons/delete.icon", 20, 0xE74D, 16, 0, "Delete"),
+    # The app menu's More tools, and the toolbar's overflow button.
+    ("chrome/app/vector_icons/home_repair_service.icon",
+     20, 0xEC7A, 16, 0, "DeveloperTools"),
+    ("chrome/app/vector_icons/keyboard_double_arrow_right.icon",
+     20, 0xE76C, 16, STRAIGHT | DOUBLE | FLIP, "ChevronRight"),
+    # The tab group editor's actions, drawn at 16 DIPs from 20 DIP originals.
+    ("chrome/app/vector_icons/library_add.icon",
+     20, 0xECCD, 16, STRAIGHT, "AddToGroup"),
+    ("chrome/app/vector_icons/move_group.icon",
+     20, 0xED6B, 16, STRAIGHT, "StackedExpand"),
+    ("chrome/app/vector_icons/tab_close.icon",
+     20, 0xED6A, 16, STRAIGHT, "StackedClose"),
+    ("chrome/app/vector_icons/ungroup.icon",
+     20, 0xEE47, 16, STRAIGHT, "PopOut"),
     ("chrome/app/vector_icons/edit.icon", 24, 0xE70F, 19.2, 0, "Edit"),
     ("components/vector_icons/edit.icon", 20, 0xE70F, 16, 0, "Edit"),
     ("components/vector_icons/edit_square.icon", 16, 0xE70F, 12.8, 0, "Edit"),
@@ -567,7 +583,7 @@ namespace rime {
 
 
 def draw_glyph(glyph_set, glyph_name, upem, size, canvas, straight,
-               rotate=False):
+               rotate=False, nudge_x=0):
   """Returns the glyph's path commands, scaled to `size` DIPs and centered in a
   `canvas` DIP square."""
   recording = RecordingPen()
@@ -586,7 +602,7 @@ def draw_glyph(glyph_set, glyph_name, upem, size, canvas, straight,
   if straight:
     shift_x = round(shift_x - (canvas - size) / 2) + (canvas - size) / 2
     shift_y = round(shift_y - (canvas - size) / 2) + (canvas - size) / 2
-  icon_pen = IconPen(glyph_set, scale, (shift_x, shift_y), upem)
+  icon_pen = IconPen(glyph_set, scale, (shift_x + nudge_x, shift_y), upem)
   recording.replay(icon_pen)
   return icon_pen.commands
 
@@ -645,8 +661,17 @@ def write_icon_files(font, out_dirs):
     # pixels, so its 1 DIP lines stay sharp and all icons look the same size.
     for canvas in REP_CANVASES:
       size = glyph_size(label, canvas)
-      commands = draw_glyph(glyph_set, cmap[codepoint], upem, size, canvas,
-                            True, flags & ROTATE)
+      if flags & DOUBLE:
+        # Two chevrons a quarter of the em apart, on whole pixels.
+        nudge = size // 8
+        commands = (
+            draw_glyph(glyph_set, cmap[codepoint], upem, size, canvas, True,
+                       flags & ROTATE, -nudge) +
+            draw_glyph(glyph_set, cmap[codepoint], upem, size, canvas, True,
+                       flags & ROTATE, nudge))
+      else:
+        commands = draw_glyph(glyph_set, cmap[codepoint], upem, size, canvas,
+                              True, flags & ROTATE)
       lines += ["", "CANVAS_DIMENSIONS, %d," % canvas]
       if flags & FLIP:
         lines.append("FLIPS_IN_RTL,")
@@ -675,7 +700,7 @@ SETTINGS_WINDOW_ICONS = [
     ("privacy", 0xEA18, False, "Shield"),
     ("services", 0xE774, False, "Globe"),
     ("passwords", 0xE8D7, False, "Permissions"),
-    ("siteSettings", 0xE7EF, False, "Admin"),
+    ("siteSettings", 0xEB41, True, "Website"),
     ("extensions", 0xEA86, True, "Puzzle"),
     ("languages", 0xF2B7, False, "LocaleLanguage"),
     ("accessibility", 0xE776, False, "EaseOfAccess"),

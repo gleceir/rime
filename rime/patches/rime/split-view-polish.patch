@@ -8,7 +8,15 @@
      "//skia",
      "//ui/base/metadata",
      "//ui/color:color_headers",
-@@ -1714,6 +1715,7 @@
+@@ -813,6 +814,7 @@
+     "//base",
+     "//chrome/browser/ui/views/rime:page_color",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
++    "//chrome/browser/ui/views/rime:split_view_style",
+     "//brave/browser/containers:navigator",
+     "//chrome/browser/tab_contents",
+     "//ui/strings",
+@@ -1714,6 +1716,7 @@
    public_deps = [ ":multi_contents_resize_area" ]
    deps = [
      ":multi_contents_view",
@@ -16,7 +24,7 @@
      "//chrome/app:generated_resources",
      "//chrome/browser/ui/color:color_headers",
      "//chrome/browser/ui/tabs:tab_model",
-@@ -3124,6 +3126,7 @@
+@@ -3124,6 +3127,7 @@
      "//chrome/browser/ui/views/helium:frame_corner_radius",
      "//chrome/browser/ui/views/infobars",
      "//chrome/browser/ui/views/rime:aside_metrics",
@@ -24,7 +32,7 @@
      "//chrome/browser/ui/views/side_panel",
      "//chrome/browser/ui/views/tabs/organizer",
      "//ui/base:features",
-@@ -3261,6 +3264,7 @@
+@@ -3261,6 +3265,7 @@
      "//chrome/browser/ui/views/helium:frame_corner_radius",
      "//chrome/browser/ui/views/indigo",
      "//chrome/browser/ui/views/new_tab_footer",
