@@ -50,7 +50,7 @@ ICONS = [
     ("kExtensionsIcon", 0xEA86, 16, 20, True, "Puzzle"),
     ("kStarIcon", 0xE734, 16, 18, False, "FavoriteStar"),
     ("kStarFilledIcon", 0xE735, 16, 18, False, "FavoriteStarFill"),
-    ("kLinkIcon", 0xE71B, 16, 18, False, "Link"),
+    ("kLinkIcon", 0xE71B, 16, 18, True, "Link"),
     # Segoe Fluent Icons has no bookmark ribbon: these are drawn in
     # CUSTOM_ICONS, and the codepoint is unused.
     ("kBookmarkIcon", 0xE734, 16, 18, True, "Bookmark"),
