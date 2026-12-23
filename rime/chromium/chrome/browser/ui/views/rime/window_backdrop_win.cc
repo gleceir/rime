@@ -82,8 +82,10 @@ void SetDwmBackdrop(HWND hwnd, DWM_SYSTEMBACKDROP_TYPE backdrop) {
 // A menu's material: the WinUI acrylic, which, unlike DWM's, keeps drawing in
 // a window that isn't active, as a menu never is.
 bool AttachMenuBackdrop(HWND hwnd, bool dark) {
+  // A window with the material already is a browser window, or a popup that
+  // already has it: it isn't the menu's to take, or to release later.
   if (GetWinUIBackdrop(hwnd)) {
-    return true;
+    return false;
   }
   std::unique_ptr<WinUIBackdrop> backdrop = WinUIBackdrop::Create(hwnd, dark);
   if (!backdrop) {

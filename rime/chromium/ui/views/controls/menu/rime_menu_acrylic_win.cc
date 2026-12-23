@@ -37,7 +37,7 @@ bool ShouldUseAcrylicMenus() {
 
 void ApplyMenuAcrylic(Widget* widget, bool dark) {
   HWND hwnd = HWNDForWidget(widget);
-  if (!hwnd || !ShouldUseAcrylicMenus() ||
+  if (!hwnd || !ShouldUseAcrylicMenus() || GetMenus().contains(widget) ||
       (::GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)) {
     return;
   }

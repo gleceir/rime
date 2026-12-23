@@ -1,0 +1,532 @@
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -1104,6 +1104,96 @@
+              .has_value();
+ }
+ 
++// Rime: every row of the page menu has an icon, as in the tab and app menus.
++const gfx::VectorIcon* GetRimeContextMenuIcon(int command_id) {
++  switch (command_id) {
++    case IDC_BACK:
++      return &vector_icons::kArrowBackIcon;
++    case IDC_FORWARD:
++      return &vector_icons::kArrowForwardIcon;
++    case IDC_RELOAD:
++    case IDC_CONTENT_CONTEXT_RELOADFRAME:
++    case IDC_CONTENT_CONTEXT_RELOAD_PACKAGED_APP:
++      return &vector_icons::kRefreshIcon;
++    case IDC_SAVE_PAGE:
++    case IDC_CONTENT_CONTEXT_SAVELINKAS:
++    case IDC_CONTENT_CONTEXT_SAVEIMAGEAS:
++    case IDC_CONTENT_CONTEXT_SAVEAVAS:
++    case IDC_CONTENT_CONTEXT_SAVEVIDEOFRAMEAS:
++    case IDC_CONTENT_CONTEXT_SAVEPLUGINAS:
++      return &vector_icons::kDownloadIcon;
++    case IDC_PRINT:
++      return &vector_icons::kPrintIcon;
++    case IDC_VIEW_SOURCE:
++    case IDC_CONTENT_CONTEXT_VIEWFRAMESOURCE:
++    case IDC_CONTENT_CONTEXT_INSPECTELEMENT:
++      return &vector_icons::kCodeIcon;
++    case IDC_CONTENT_CONTEXT_OPENLINKNEWTAB:
++      return &kAddIcon;
++    case IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW:
++    case IDC_CONTENT_CONTEXT_OPENAVNEWTAB:
++      return &kOpenInNewIcon;
++    case IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD:
++      return &kIncognitoIcon;
++    case IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW:
++      return &kSplitSceneIcon;
++    case IDC_CONTENT_CONTEXT_OPENLINKINPROFILE:
++      return &kAccountBoxIcon;
++    case IDC_CONTENT_CONTEXT_COPYLINKLOCATION:
++    case IDC_CONTENT_CONTEXT_COPYIMAGELOCATION:
++    case IDC_CONTENT_CONTEXT_COPYAVLOCATION:
++    case IDC_CONTENT_CONTEXT_COPYLINKTOTEXT:
++      return &vector_icons::kLinkIcon;
++    case IDC_CONTENT_CONTEXT_COPYLINKTEXT:
++    case IDC_CONTENT_CONTEXT_COPY:
++    case IDC_CONTENT_CONTEXT_COPYIMAGE:
++    case IDC_CONTENT_CONTEXT_COPYVIDEOFRAME:
++      return &vector_icons::kContentCopyIcon;
++    case IDC_CONTENT_CONTEXT_CUT:
++      return &kContentCutIcon;
++    case IDC_CONTENT_CONTEXT_PASTE:
++    case IDC_CONTENT_CONTEXT_PASTE_AND_MATCH_STYLE:
++      return &vector_icons::kContentPasteIcon;
++    case IDC_CONTENT_CONTEXT_DELETE:
++      return &kDeleteIcon;
++    case IDC_CONTENT_CONTEXT_SELECTALL:
++      return &vector_icons::kChecklistIcon;
++    case IDC_CONTENT_CONTEXT_UNDO:
++      return &vector_icons::kUndoIcon;
++    case IDC_CONTENT_CONTEXT_OPENIMAGENEWTAB:
++      return &vector_icons::kPhotoIcon;
++    case IDC_CONTENT_CONTEXT_SEARCHWEBFOR:
++      return &vector_icons::kSearchIcon;
++    case IDC_CONTENT_CONTEXT_GOTOURL:
++      return &vector_icons::kGlobeIcon;
++    case IDC_CONTENT_CONTEXT_GENERATE_QR_CODE:
++      return &kQrCodeIcon;
++    case IDC_ROUTE_MEDIA:
++      return &vector_icons::kCastIcon;
++    case IDC_CONTENT_CONTEXT_LANGUAGE_SETTINGS:
++      return &vector_icons::kSettingsIcon;
++    case IDC_CONTENT_CONTEXT_OPEN_IN_READING_MODE:
++      return &kMenuBookIcon;
++    default:
++      return nullptr;
++  }
++}
++
++void FillRimeContextMenuIcons(ui::SimpleMenuModel* model) {
++  for (size_t i = 0; i < model->GetItemCount(); ++i) {
++    if (model->GetTypeAt(i) != ui::MenuModel::TYPE_COMMAND ||
++        !model->GetIconAt(i).IsEmpty()) {
++      continue;
++    }
++    if (const gfx::VectorIcon* icon =
++            GetRimeContextMenuIcon(model->GetCommandIdAt(i))) {
++      model->SetIcon(i, ui::ImageModel::FromVectorIcon(
++                            *icon, ui::kColorMenuIcon,
++                            ui::SimpleMenuModel::kDefaultIconSize));
++    }
++  }
++}
++
+ }  // namespace
+ 
+ // static
+@@ -1646,6 +1736,8 @@
+       AppendReadAnythingItem();
+     }
+   }
++
++  FillRimeContextMenuIcons(&menu_model_);
+ }
+ 
+ Profile* RenderViewContextMenu::GetProfile() const {
+--- a/chrome/browser/ui/bookmarks/bookmark_bar_controller.cc
++++ b/chrome/browser/ui/bookmarks/bookmark_bar_controller.cc
+@@ -250,6 +250,13 @@
+     return false;
+   }
+ 
++  // Rime: the bar shows only when it's turned on (Ctrl+Shift+B). The new tab
++  // page doesn't bring it up; saved groups are in the sidebar's shelf.
++  constexpr bool kRimeHideBarOnNewTabPage = true;
++  if (kRimeHideBarOnNewTabPage) {
++    return false;
++  }
++
+   if (base::FeatureList::IsEnabled(
+           ntp_features::kNtpSimplificationBookmarkBar)) {
+     if (prefs->GetInteger(bookmarks::prefs::kBookmarkBarVisibilityState) ==
+--- a/chrome/browser/ui/views/controls/rich_controls_container_view.cc
++++ b/chrome/browser/ui/views/controls/rich_controls_container_view.cc
+@@ -40,6 +40,13 @@
+           .WithWeight(1));
+   return label_wrapper;
+ }
++// Rime: row titles are regular, as in Windows' settings rows; the subtitle's
++// color sets them apart.
++int GetRimeRowTitleStyle(int style) {
++  return style == views::style::STYLE_BODY_3_MEDIUM ? views::style::STYLE_BODY_3
++                                                    : style;
++}
++
+ }  // namespace
+ 
+ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(RichControlsContainerView, kIcon);
+@@ -59,7 +66,7 @@
+   labels_wrapper_ = AddChildView(CreateLabelWrapper());
+   title_ = labels_wrapper_->AddChildView(std::make_unique<views::Label>(
+       std::u16string(), views::style::CONTEXT_DIALOG_BODY_TEXT));
+-  title_->SetTextStyle(views::style::STYLE_BODY_3_MEDIUM);
++  title_->SetTextStyle(views::style::STYLE_BODY_3);
+   title_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+ 
+   // Calculate difference between label height and icon size to align icons
+@@ -154,7 +161,7 @@
+ void RichControlsContainerView::SetTitleTextStyleAndColor(
+     int style,
+     ui::ColorId color_id) {
+-  title_->SetTextStyle(style);
++  title_->SetTextStyle(GetRimeRowTitleStyle(style));
+   title_->SetEnabledColor(color_id);
+ }
+ 
+--- a/chrome/browser/ui/views/controls/rich_hover_button.cc
++++ b/chrome/browser/ui/views/controls/rich_hover_button.cc
+@@ -65,6 +65,13 @@
+ BEGIN_METADATA(SubtitleLabelWrapper)
+ END_METADATA
+ 
++// Rime: row titles are regular, as in Windows' settings rows; the subtitle's
++// color sets them apart.
++int GetRimeRowTitleStyle(int style) {
++  return style == views::style::STYLE_BODY_3_MEDIUM ? views::style::STYLE_BODY_3
++                                                    : style;
++}
++
+ }  // namespace
+ 
+ RichHoverButton::RichHoverButton() {
+@@ -85,7 +92,7 @@
+       .AddChild(views::Builder<views::Label>()
+                     .CopyAddressTo(&title_)
+                     .SetTextContext(views::style::CONTEXT_DIALOG_BODY_TEXT)
+-                    .SetTextStyle(views::style::STYLE_BODY_3_MEDIUM)
++                    .SetTextStyle(views::style::STYLE_BODY_3)
+                     .SetHorizontalAlignment(gfx::ALIGN_LEFT)
+                     .SetCanProcessEventsWithinSubtree(false))
+       // Action icon placeholder.
+@@ -211,7 +218,7 @@
+ 
+ void RichHoverButton::SetTitleTextStyleAndColor(int style,
+                                                 ui::ColorId color_id) {
+-  title_->SetTextStyle(style);
++  title_->SetTextStyle(GetRimeRowTitleStyle(style));
+   title_->SetEnabledColor(color_id);
+ }
+ 
+--- a/ui/views/bubble/bubble_border.cc
++++ b/ui/views/bubble/bubble_border.cc
+@@ -39,6 +39,11 @@
+ #include "ui/views/widget/widget.h"
+ #include "ui/wm/core/decoration_controller.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "ui/gfx/color_utils.h"
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
++
+ namespace views {
+ 
+ namespace {
+@@ -776,6 +781,18 @@
+ }
+ 
+ void BubbleBackground::Paint(gfx::Canvas* canvas, views::View* view) const {
++#if BUILDFLAG(IS_WIN)
++  // Rime: on acrylic, the bubble's color is a tint over it, as for menus. The
++  // platform rounds the window's corners.
++  if (rime::MenuHasAcrylic(view->GetWidget())) {
++    const SkColor color =
++        border_->color().ResolveToSkColor(view->GetColorProvider());
++    canvas->DrawColor(
++        SkColorSetA(color, color_utils::IsDark(color) ? 0x66 : 0x99),
++        SkBlendMode::kSrc);
++    return;
++  }
++#endif
+   // Fill the contents with a round-rect region to match the border images.
+   cc::PaintFlags flags;
+   flags.setAntiAlias(true);
+--- a/ui/views/bubble/bubble_dialog_delegate_view.cc
++++ b/ui/views/bubble/bubble_dialog_delegate_view.cc
+@@ -67,6 +67,8 @@
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "ui/base/win/shell.h"
++#include "ui/gfx/color_utils.h"
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
+ #endif
+ 
+ #if BUILDFLAG(IS_MAC)
+@@ -138,6 +140,18 @@
+     return anchor ? anchor->GetNativeTheme() : Widget::GetNativeTheme();
+   }
+ 
++#if BUILDFLAG(IS_WIN)
++  // Rime: the material goes before the window does.
++  void OnNativeWidgetDestroying() override {
++    rime::ReleaseMenuAcrylic(this);
++    Widget::OnNativeWidgetDestroying();
++  }
++  void OnNativeWidgetDestroyed() override {
++    rime::ReleaseMenuAcrylic(this);
++    Widget::OnNativeWidgetDestroyed();
++  }
++#endif
++
+   using Widget::GetPrimaryWindowWidget;
+ 
+   Widget* GetPrimaryWindowWidget() override {
+@@ -180,6 +194,18 @@
+   gfx::Size GetMaximumSize() const override { return gfx::Size(); }
+ };
+ 
++#if BUILDFLAG(IS_WIN)
++// Rime: bubbles people work in, such as page info and downloads, stand on the
++// acrylic menus do, with the platform's corners and shadow. Hover cards and
++// help bubbles, which can't be focused, and bubbles with a color of their own
++// keep theirs.
++bool RimeBubbleWantsAcrylic(const BubbleDialogDelegate* bubble) {
++  return rime::ShouldUseAcrylicMenus() && bubble->use_custom_frame() &&
++         bubble->CanActivate() &&
++         bubble->background_color() == ui::kColorBubbleBackground;
++}
++#endif
++
+ // Create a widget to host the bubble.
+ Widget* CreateBubbleWidget(BubbleDialogDelegate* bubble,
+                            Widget::InitParams::Ownership ownership =
+@@ -217,10 +243,28 @@
+                                   ? Widget::InitParams::Activatable::kYes
+                                   : Widget::InitParams::Activatable::kNo;
+   bubble->OnBeforeBubbleWidgetInit(&bubble_params, bubble_widget.get());
++#if BUILDFLAG(IS_WIN)
++  const bool acrylic = RimeBubbleWantsAcrylic(bubble);
++  if (acrylic) {
++    bubble_params.rounded_corners =
++        gfx::RoundedCornersF(bubble->GetCornerRadius());
++  }
++#endif
+   // TODO(crbug.com/580312768): CHECK-exclusion: Convert to a CHECK once we are
+   // confident it won't be triggered.
+   DCHECK(bubble_params.parent || !bubble->has_parent());
+   bubble_widget->Init(std::move(bubble_params));
++#if BUILDFLAG(IS_WIN)
++  if (acrylic) {
++    rime::ApplyMenuAcrylic(
++        bubble_widget.get(),
++        color_utils::IsDark(bubble_widget->GetColorProvider()->GetColor(
++            ui::kColorBubbleBackground)));
++    if (BubbleFrameView* frame = bubble->GetBubbleFrameView()) {
++      frame->UpdateClientViewBackground();
++    }
++  }
++#endif
+   return bubble_widget.release();
+ }
+ 
+@@ -746,6 +790,12 @@
+   if (!Widget::IsWindowCompositingSupported()) {
+     return BubbleBorder::Shadow::NO_SHADOW;
+   }
++#if BUILDFLAG(IS_WIN)
++  // Rime: on acrylic the platform draws the shadow, outside the window.
++  if (RimeBubbleWantsAcrylic(this)) {
++    return BubbleBorder::Shadow::NO_SHADOW;
++  }
++#endif
+   return shadow_config_.shadow_type;
+ }
+ 
+--- a/ui/views/bubble/bubble_frame_view.cc
++++ b/ui/views/bubble/bubble_frame_view.cc
+@@ -60,6 +60,10 @@
+ #include "ui/views/window/dialog_delegate.h"
+ #include "ui/views/window/vector_icons/vector_icons.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
++
+ #if BUILDFLAG(IS_OZONE)
+ #include "ui/ozone/public/ozone_platform.h"
+ #endif
+@@ -926,7 +930,13 @@
+   if (client_view->layer()) {
+     const SkColor color =
+         background_color().ResolveToSkColor(GetWidget()->GetColorProvider());
+-    const bool is_opaque = SkColor4f::FromColor(color).isOpaque();
++    bool is_opaque = SkColor4f::FromColor(color).isOpaque();
++#if BUILDFLAG(IS_WIN)
++    // Rime: on acrylic the frame's tint shows through the client view.
++    if (rime::MenuHasAcrylic(GetWidget())) {
++      is_opaque = false;
++    }
++#endif
+     client_view->layer()->SetFillsBoundsOpaquely(is_opaque);
+ 
+     const bool needs_background = is_opaque;
+--- a/ui/views/controls/label.cc
++++ b/ui/views/controls/label.cc
+@@ -46,6 +46,10 @@
+ #include "ui/views/style/typography_provider.h"
+ #include "ui/views/views_features.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
++
+ namespace {
+ 
+ // An enum giving different RenderText properties unique keys for the
+@@ -969,6 +973,13 @@
+ 
+ void Label::PaintText(gfx::Canvas* canvas) {
+   MaybeBuildDisplayText();
++#if BUILDFLAG(IS_WIN)
++  // Rime: text on acrylic (menus, bubbles, tooltips) is drawn in grayscale, as
++  // in the sidebar; colored fringes show against the material behind it.
++  if (display_text_ && rime::MenuHasAcrylic(GetWidget())) {
++    display_text_->set_subpixel_rendering_suppressed(true);
++  }
++#endif
+ 
+   if (display_text_) {
+     display_text_->Draw(canvas);
+--- a/ui/views/controls/menu/menu_item_view.cc
++++ b/ui/views/controls/menu/menu_item_view.cc
+@@ -70,6 +70,10 @@
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
++
+ namespace views {
+ 
+ namespace {
+@@ -1208,6 +1212,13 @@
+     flags |= ShouldShowMnemonics() ? gfx::Canvas::SHOW_PREFIX
+                                    : gfx::Canvas::HIDE_PREFIX;
+   }
++#if BUILDFLAG(IS_WIN)
++  // Rime: text on acrylic is drawn in grayscale, as in the sidebar; colored
++  // fringes show against the material behind it.
++  if (rime::MenuHasAcrylic(GetWidget())) {
++    flags |= gfx::Canvas::NO_SUBPIXEL_RENDERING;
++  }
++#endif
+   return flags;
+ }
+ 
+@@ -1559,6 +1570,11 @@
+ 
+   if (!minor_text.empty()) {
+     render_text->SetText(minor_text);
++#if BUILDFLAG(IS_WIN)
++    if (rime::MenuHasAcrylic(GetWidget())) {
++      render_text->set_subpixel_rendering_suppressed(true);
++    }
++#endif
+     render_text->SetFontList(GetFontList());
+     render_text->SetColor(color);
+     render_text->SetDisplayRect(minor_text_bounds);
+--- a/ui/views/corewm/tooltip_aura.cc
++++ b/ui/views/corewm/tooltip_aura.cc
+@@ -25,9 +25,14 @@
+ #include "ui/display/display.h"
+ #include "ui/display/screen.h"
+ #include "ui/gfx/color_utils.h"
++#include "ui/gfx/geometry/rounded_corners_f.h"
+ #include "ui/gfx/text_utils.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/widget/widget.h"
++
++#if BUILDFLAG(IS_WIN)
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
+ #include "ui/wm/public/tooltip_observer.h"
+ 
+ #if BUILDFLAG(IS_OZONE)
+@@ -42,7 +47,8 @@
+ 
+ bool CanUseTranslucentTooltipWidget() {
+ #if BUILDFLAG(IS_WIN)
+-  return false;
++  // Rime: tooltips stand on the acrylic menus do.
++  return views::rime::ShouldUseAcrylicMenus();
+ #else
+   // On Linux, when using the toolkit theme (eg. Adwaita, the default GTK
+   // theme), tooltips may be translucent. This must be indicated to the Wayland
+@@ -218,11 +224,29 @@
+   params.init_properties_container.SetProperty(aura::client::kOwnedWindowAnchor,
+                                                anchor);
+ 
++#if BUILDFLAG(IS_WIN)
++  const bool acrylic = CanUseTranslucentTooltipWidget();
++  if (acrylic) {
++    // The platform rounds the window and draws its edge and shadow.
++    params.rounded_corners = gfx::RoundedCornersF(4);
++  }
++#endif
++
+   widget_->Init(std::move(params));
++#if BUILDFLAG(IS_WIN)
++  if (acrylic) {
++    views::rime::ApplyMenuAcrylic(
++        widget_.get(), color_utils::IsDark(widget_->GetColorProvider()->GetColor(
++                           ui::kColorTooltipBackground)));
++  }
++#endif
+ }
+ 
+ void TooltipAura::DestroyWidget() {
+   if (widget_) {
++#if BUILDFLAG(IS_WIN)
++    views::rime::ReleaseMenuAcrylic(widget_.get());
++#endif
+     widget_->Close();
+     widget_.reset();
+   }
+--- a/ui/views/corewm/tooltip_view_aura.cc
++++ b/ui/views/corewm/tooltip_view_aura.cc
+@@ -6,10 +6,13 @@
+ 
+ #include <utility>
+ 
++#include "build/build_config.h"
++
+ #include "base/strings/string_util.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/accessibility/ax_node_data.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/text_elider.h"
+@@ -17,6 +20,12 @@
+ #include "ui/views/background.h"
+ #include "ui/views/border.h"
+ #include "ui/views/painter.h"
++#include "ui/views/widget/widget.h"
++
++#if BUILDFLAG(IS_WIN)
++#include "ui/gfx/color_utils.h"
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
+ 
+ namespace views::corewm {
+ 
+@@ -80,7 +89,23 @@
+ }
+ 
+ void TooltipViewAura::OnPaint(gfx::Canvas* canvas) {
++#if BUILDFLAG(IS_WIN)
++  // Rime: on acrylic the tooltip's color is a tint over it and its text is
++  // grayscale, as in menus; the platform draws the edge.
++  const bool acrylic = views::rime::MenuHasAcrylic(GetWidget());
++  render_text_->set_subpixel_rendering_suppressed(acrylic);
++  if (acrylic) {
++    const SkColor color =
++        GetColorProvider()->GetColor(ui::kColorTooltipBackground);
++    canvas->DrawColor(
++        SkColorSetA(color, color_utils::IsDark(color) ? 0x99 : 0xB3),
++        SkBlendMode::kSrc);
++  } else {
++    OnPaintBackground(canvas);
++  }
++#else
+   OnPaintBackground(canvas);
++#endif
+   gfx::Size text_size = size();
+   gfx::Insets insets = GetInsets();
+   text_size.Enlarge(-insets.width(), -insets.height());
+@@ -89,6 +114,11 @@
+   canvas->Translate(gfx::Vector2d(insets.left(), insets.top()));
+   render_text_->Draw(canvas);
+   canvas->Restore();
++#if BUILDFLAG(IS_WIN)
++  if (acrylic) {
++    return;
++  }
++#endif
+   OnPaintBorder(canvas);
+ }
+ 

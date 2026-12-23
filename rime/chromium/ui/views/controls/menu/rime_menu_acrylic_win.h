@@ -34,7 +34,7 @@ VIEWS_EXPORT void SetMenuBackdropHooks(const MenuBackdropHooks& hooks);
 VIEWS_EXPORT bool ShouldUseAcrylicMenus();
 
 // Puts the material behind a menu's window. Menus drawn without the GPU are
-// layered windows, which can't have it.
+// layered windows, which can't have it. Bubbles and tooltips use these too.
 void ApplyMenuAcrylic(Widget* widget, bool dark);
 void ReleaseMenuAcrylic(const Widget* widget);
 
