@@ -40,7 +40,7 @@ void ReleaseMenuAcrylic(const Widget* widget);
 
 // Whether `widget`, a menu's, has the material behind it, so its background
 // should be a tint rather than opaque.
-bool MenuHasAcrylic(const Widget* widget);
+VIEWS_EXPORT bool MenuHasAcrylic(const Widget* widget);
 
 }  // namespace rime
 }  // namespace views

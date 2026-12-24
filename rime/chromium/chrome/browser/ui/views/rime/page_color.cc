@@ -225,6 +225,15 @@ void AddPageColorMixer(ui::ColorProvider* provider,
   mixer[kColorOmniboxKeywordSelected] = {panel_text};
   mixer[kColorOmniboxKeywordSeparator] = {on_panel(0x3A)};
 
+  // The find bar opens below the toolbar, so it is the same panel as the
+  // address bar's suggestions rather than Chrome's fixed surface color.
+  mixer[kColorFindBarBackground] = {panel};
+  mixer[kColorFindBarForeground] = {panel_text};
+  mixer[kColorFindBarMatchCount] = {panel_dimmed};
+  mixer[kColorFindBarButtonIcon] = {panel_icon};
+  mixer[kColorFindBarButtonIconHovered] = {panel_text};
+  mixer[kColorFindBarButtonIconDisabled] = {on_panel(0x61)};
+
   for (const ui::ColorId id : kSidebarColorIds) {
     mixer[id] = {base->GetColor(id)};
   }

@@ -1,6 +1,6 @@
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -1104,6 +1104,96 @@
+@@ -1104,6 +1104,98 @@
               .has_value();
  }
  
@@ -26,8 +26,10 @@
 +      return &vector_icons::kPrintIcon;
 +    case IDC_VIEW_SOURCE:
 +    case IDC_CONTENT_CONTEXT_VIEWFRAMESOURCE:
-+    case IDC_CONTENT_CONTEXT_INSPECTELEMENT:
 +      return &vector_icons::kCodeIcon;
++    case IDC_CONTENT_CONTEXT_INSPECTELEMENT:
++      // Segoe Fluent Icons' DeveloperTools, as for More tools.
++      return &kHomeRepairServiceIcon;
 +    case IDC_CONTENT_CONTEXT_OPENLINKNEWTAB:
 +      return &kAddIcon;
 +    case IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW:
@@ -97,7 +99,7 @@
  }  // namespace
  
  // static
-@@ -1646,6 +1736,8 @@
+@@ -1646,6 +1738,8 @@
        AppendReadAnythingItem();
      }
    }
@@ -190,6 +192,54 @@
    title_->SetEnabledColor(color_id);
  }
  
+--- a/chrome/browser/ui/views/find_bar_view.cc
++++ b/chrome/browser/ui/views/find_bar_view.cc
+@@ -222,6 +222,10 @@
+                   .SetAccessibleName(
+                       l10n_util::GetStringUTF16(IDS_ACCNAME_FIND))
+                   .SetBorder(views::CreateEmptyBorder(textfield_hover_padding))
++                  // Rime: the field takes the bar's colors, which follow the
++                  // page's color under the toolbar.
++                  .SetBackgroundColor(kColorFindBarBackground)
++                  .SetTextColorId(kColorFindBarForeground)
+                   .SetDefaultWidthInChars(30)
+                   .SetID(VIEW_ID_FIND_IN_PAGE_TEXT_FIELD)
+                   .SetMinimumWidthInChars(1)
+--- a/chrome/browser/ui/views/toolbar/app_menu.cc
++++ b/chrome/browser/ui/views/toolbar/app_menu.cc
+@@ -126,6 +126,11 @@
+ #include "ui/views/view_utils.h"
+ #include "ui/views/widget/widget.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "ui/gfx/color_utils.h"
++#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
++#endif
++
+ using base::UserMetricsAction;
+ using content::WebContents;
+ using ui::ButtonMenuItemModel;
+@@ -323,6 +328,20 @@
+         color_provider->GetColor(state == views::Button::STATE_NORMAL
+                                      ? ui::kColorMenuButtonBackground
+                                      : ui::kColorMenuButtonBackgroundSelected));
++#if BUILDFLAG(IS_WIN)
++    // Rime: on acrylic the buttons are washes of the text color, as the
++    // menu's highlight is, so the material shows through them.
++    if (views::rime::MenuHasAcrylic(view->GetWidget())) {
++      const SkColor fg =
++          color_provider->GetColor(ui::kColorMenuItemForeground);
++      const bool dark_text = color_utils::IsDark(fg);
++      flags.setAntiAlias(true);
++      flags.setColor(SkColorSetA(
++          fg, state == views::Button::STATE_NORMAL
++                  ? (dark_text ? SkAlpha{0x0A} : SkAlpha{0x0F})
++                  : (dark_text ? SkAlpha{0x17} : SkAlpha{0x1F})));
++    }
++#endif
+     canvas->DrawRoundRect(gfx::RectF(bounds_rect), menu_item.corner_radius,
+                           flags);
+     return;
 --- a/ui/views/bubble/bubble_border.cc
 +++ b/ui/views/bubble/bubble_border.cc
 @@ -39,6 +39,11 @@
@@ -371,18 +421,19 @@
      display_text_->Draw(canvas);
 --- a/ui/views/controls/menu/menu_item_view.cc
 +++ b/ui/views/controls/menu/menu_item_view.cc
-@@ -70,6 +70,10 @@
+@@ -70,6 +70,11 @@
  #include "ui/views/view_utils.h"
  #include "ui/views/widget/widget.h"
  
 +#if BUILDFLAG(IS_WIN)
++#include "ui/gfx/color_utils.h"
 +#include "ui/views/controls/menu/rime_menu_acrylic_win.h"
 +#endif
 +
  namespace views {
  
  namespace {
-@@ -1208,6 +1212,13 @@
+@@ -1208,6 +1213,13 @@
      flags |= ShouldShowMnemonics() ? gfx::Canvas::SHOW_PREFIX
                                     : gfx::Canvas::HIDE_PREFIX;
    }
@@ -396,7 +447,32 @@
    return flags;
  }
  
-@@ -1559,6 +1570,11 @@
+@@ -1497,6 +1509,24 @@
+     }
+     AdjustBoundsForRTLUI(&item_bounds);
+ 
++#if BUILDFLAG(IS_WIN)
++    // Rime: on acrylic the highlight is a rounded wash of the text color,
++    // inset from the menu's edges as in Windows 11's own menus, so the
++    // material still shows through it.
++    if (rime::MenuHasAcrylic(GetWidget())) {
++      const SkColor fg =
++          GetColorProvider()->GetColor(ui::kColorMenuItemForeground);
++      cc::PaintFlags flags;
++      flags.setAntiAlias(true);
++      flags.setColor(SkColorSetA(
++          fg, color_utils::IsDark(fg) ? SkAlpha{0x0F} : SkAlpha{0x17}));
++      gfx::RectF highlight(item_bounds);
++      highlight.Inset(gfx::InsetsF::VH(0, 4));
++      canvas->DrawRoundRect(highlight, 4, flags);
++      return;
++    }
++#endif
++
+     ui::NativeTheme::MenuItemExtraParams menu_item_extra_params;
+     menu_item_extra_params.corner_radius = config.item_corner_radius;
+     GetNativeTheme()->Paint(
+@@ -1559,6 +1589,11 @@
  
    if (!minor_text.empty()) {
      render_text->SetText(minor_text);
@@ -435,7 +511,47 @@
  #else
    // On Linux, when using the toolkit theme (eg. Adwaita, the default GTK
    // theme), tooltips may be translucent. This must be indicated to the Wayland
-@@ -218,11 +224,29 @@
+@@ -80,8 +86,31 @@
+     tooltip_view_ = SetContentsView(std::move(tooltip_view));
+   }
+ 
++  // Rime: a tooltip takes the colors of the window it's for, as bubbles take
++  // their anchor's, so it follows the browser's light or dark mode rather than
++  // Windows'.
++  void SetOwner(Widget* owner) {
++    owner_ = owner ? owner->GetWeakPtr() : nullptr;
++  }
++
++  // Widget:
++  const ui::ThemeProvider* GetThemeProvider() const override {
++    return owner_ ? owner_->GetThemeProvider() : Widget::GetThemeProvider();
++  }
++  ui::ColorProviderKey::ThemeInitializerSupplier* GetCustomTheme()
++      const override {
++    return owner_ ? owner_->GetCustomTheme() : Widget::GetCustomTheme();
++  }
++  const ui::NativeTheme* GetNativeTheme() const override {
++    return owner_ ? owner_->GetNativeTheme() : Widget::GetNativeTheme();
++  }
++  const ui::ColorProvider* GetColorProvider() const override {
++    return owner_ ? owner_->GetColorProvider() : Widget::GetColorProvider();
++  }
++
+  private:
+   raw_ptr<TooltipViewAura> tooltip_view_ = nullptr;
++  base::WeakPtr<Widget> owner_;
+ };
+ 
+ // static
+@@ -198,6 +227,7 @@
+   CHECK(!widget_, base::NotFatalUntil::M163);
+   CHECK(tooltip_window_, base::NotFatalUntil::M163);
+   widget_ = std::make_unique<TooltipWidget>();
++  widget_->SetOwner(Widget::GetTopLevelWidgetForNativeView(tooltip_window_));
+   views::Widget::InitParams params(
+       views::Widget::InitParams::CLIENT_OWNS_WIDGET,
+       views::Widget::InitParams::TYPE_TOOLTIP);
+@@ -218,11 +248,29 @@
    params.init_properties_container.SetProperty(aura::client::kOwnedWindowAnchor,
                                                 anchor);
  

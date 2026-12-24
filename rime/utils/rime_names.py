@@ -8,9 +8,10 @@ turned Chrome and Chromium into Helium. This turns that Helium into Rime in the
 .grd and .grdp strings, and in their .xtb translations, whose fingerprints it
 moves to the new text the same way Helium's does.
 
-Helium stays where it names Helium's project or its servers rather than the
-browser: its servers and push server, its partners, its authors. Helium
-services are called Rime services, as the browser's own features.
+Helium stays where it names Helium's project rather than the browser: its
+services and the servers behind them, its push server, its partners, its
+authors. The helium:// scheme Helium shows for internal pages becomes rime://,
+which the browser shows and opens (helium:// still opens too).
 
 Usage: rime_names.py --sub|--unsub -t <tree> [--backup-path <tar>]
 """
@@ -35,14 +36,20 @@ IGNORE_DIRS = ('.pc', 'chromeos', 'remoting', 'ash', 'testdata')
 _HELIUM = re.compile(
     r'(?<!development of )(?<!verified by )'
     r'\bHelium\b'
-    r'(?!\s+(?:push server|servers|[Pp]artner|Authors|Web Push))')
-# Any "Helium" in a translation, inflected or not.
-_ANY_HELIUM = re.compile(r'\bHelium')
+    r'(?!\s+(?:push server|servers|[Pp]artner|Authors|Web Push|[Ss]ervices?))')
+# The scheme of internal pages, as in helium://settings.
+_SCHEME = re.compile(r'\bhelium(?=://)')
+# Any "Helium" in a translation, inflected or not, and the scheme.
+_ANY_HELIUM = re.compile(r'\bHelium|\bhelium(?=://)')
+
+
+def _renamed(word):
+    return 'Rime' if word.startswith('H') else 'rime'
 
 
 def replace_text(text):
     """The English text with Rime for Helium where it names the browser."""
-    return _HELIUM.sub('Rime', text)
+    return _SCHEME.sub('rime', _HELIUM.sub('Rime', text))
 
 
 def _text_slots(elem):
@@ -59,7 +66,8 @@ def _choices(elem):
     for node, attr in _text_slots(elem):
         text = getattr(node, attr) or ''
         for match in _ANY_HELIUM.finditer(text):
-            kept = _HELIUM.match(text, match.start()) is None
+            kept = (_HELIUM.match(text, match.start()) is None and
+                    _SCHEME.match(text, match.start()) is None)
             choices.append(not kept)
     return choices
 
@@ -72,7 +80,7 @@ def _apply(elem, choices):
         nonlocal index
         rename = choices[index]
         index += 1
-        return 'Rime' if rename else match.group(0)
+        return _renamed(match.group(0)) if rename else match.group(0)
 
     for node, attr in _text_slots(elem):
         text = getattr(node, attr)
@@ -213,14 +221,16 @@ def _sanity():
     for source, expected in (
         ('Helium will fetch', 'Rime will fetch'),
         ("Helium's analysis", "Rime's analysis"),
-        ('Allow connecting to Helium services', 'Allow connecting to Rime services'),
-        ('Helium Services', 'Rime Services'),
+        ('Allow connecting to Helium services', 'Allow connecting to Helium services'),
+        ('Helium Services', 'Helium Services'),
+        ('Needs Helium service', 'Needs Helium service'),
         ('the Helium push server', 'the Helium push server'),
         ('downloads from Helium servers.', 'downloads from Helium servers.'),
         ('Helium Partner', 'Helium Partner'),
         ('the development of Helium.', 'the development of Helium.'),
         ('The Helium Authors', 'The Helium Authors'),
-        ('helium://settings', 'helium://settings'),
+        ('helium://settings', 'rime://settings'),
+        ('Open helium://management in Helium', 'Open rime://management in Rime'),
         ('HeliumLogo', 'HeliumLogo'),
         ('About Helium', 'About Rime'),
     ):

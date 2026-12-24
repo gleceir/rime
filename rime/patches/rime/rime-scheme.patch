@@ -1,0 +1,162 @@
+--- a/chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.cc
+@@ -66,6 +66,8 @@
+   if (base::IsStringASCII(scheme) &&
+       (ProfileIOData::IsHandledProtocol(scheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, content::kHeliumUIScheme) ||
++       base::EqualsCaseInsensitiveASCII(scheme,
++                                        content::kLegacyHeliumUIScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, content::kViewSourceScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kTraceScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kJavaScriptScheme) ||
+--- a/chrome/browser/resources/tab_search/tab_search_item.ts
++++ b/chrome/browser/resources/tab_search/tab_search_item.ts
+@@ -216,8 +216,8 @@
+ 
+     // Show chrome:// if it's a chrome internal url
+     const protocol = new URL(normalizeURL(data.tab.url)).protocol;
+-    if (protocol === 'chrome:' || protocol === 'helium:') {
+-      this.$.secondaryTextInner.prepend(document.createTextNode('helium://'));
++    if (protocol === 'chrome:' || protocol === 'rime:') {
++      this.$.secondaryTextInner.prepend(document.createTextNode('rime://'));
+     }
+   }
+ 
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -833,7 +833,8 @@
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+   if (!params->initiator_origin &&
+-      params->url.scheme() == content::kHeliumUIScheme) {
++      (params->url.scheme() == content::kHeliumUIScheme ||
++       params->url.scheme() == content::kLegacyHeliumUIScheme)) {
+     GURL::Replacements replacements;
+     replacements.SetSchemeStr(content::kChromeUIScheme);
+     params->url = params->url.ReplaceComponents(replacements);
+--- a/components/omnibox/browser/builtin_provider.cc
++++ b/components/omnibox/browser/builtin_provider.cc
+@@ -49,7 +49,7 @@
+   const size_t kAboutSchemeLength = strlen(url::kAboutScheme);
+   const std::u16string kAbout =
+       base::StrCat({url::kAboutScheme16, url::kStandardSchemeSeparator16});
+-  const std::u16string embedderAbout = u"helium://";
++  const std::u16string embedderAbout = u"rime://";
+ 
+   const int kUrl = ACMatchClassification::URL;
+   const int kMatch = kUrl | ACMatchClassification::MATCH;
+@@ -72,7 +72,7 @@
+     for (const std::u16string& url :
+          client_->GetBuiltinsToProvideAsUserTypes()) {
+       DCHECK(url.starts_with(u"chrome://"));
+-      AddBuiltinMatch(std::u16string(url).replace(0, 6, u"helium"),
++      AddBuiltinMatch(std::u16string(url).replace(0, 6, u"rime"),
+                       std::u16string(), styles);
+     }
+   } else {
+--- a/components/url_formatter/url_fixer.cc
++++ b/components/url_formatter/url_fixer.cc
+@@ -40,12 +40,18 @@
+ 
+ // Hardcode these constants to avoid dependences on //chrome and //content.
+ const char kChromeUIScheme[] = "chrome";
+-const char kHeliumUIScheme[] = "helium";
++const char kHeliumUIScheme[] = "rime";
++// Rime: Helium's scheme, still accepted for links saved before.
++const char kLegacyHeliumUIScheme[] = "helium";
+ const char kDevToolsScheme[] = "devtools";
+ const char kChromeUIDefaultHost[] = "version";
+ const char kViewSourceScheme[] = "view-source";
+ const size_t kMaxFixupURLDepth = 16;
+ 
++bool IsEmbedderUIScheme(std::string_view scheme) {
++  return scheme == kHeliumUIScheme || scheme == kLegacyHeliumUIScheme;
++}
++
+ // TODO(estade): Remove these ugly, ugly functions. They are only used in
+ // SegmentURL. A url::Parsed object keeps track of a bunch of indices into
+ // a url string, and these need to be updated when the URL is converted from
+@@ -448,7 +454,7 @@
+       (*text)[semicolon] = ':';
+       if (GetValidScheme(*text, &parts->scheme, &scheme) &&
+           (url::IsStandard(scheme) || scheme == url::kAboutScheme ||
+-           scheme == kChromeUIScheme || scheme == kHeliumUIScheme ||
++           scheme == kChromeUIScheme || IsEmbedderUIScheme(scheme) ||
+            scheme == url::kFileScheme)) {
+         found_scheme = true;
+       } else {
+@@ -465,7 +471,7 @@
+   // Proceed with about, chrome, and devtools schemes,
+   // but not file or nonstandard schemes.
+   if ((scheme != url::kAboutScheme) && (scheme != kChromeUIScheme) &&
+-      (scheme != kHeliumUIScheme) && (scheme != kDevToolsScheme) &&
++      !IsEmbedderUIScheme(scheme) && (scheme != kDevToolsScheme) &&
+       !url::IsStandard(scheme)) {
+     return scheme;
+   }
+@@ -625,11 +631,11 @@
+   bool chrome_url =
+       (scheme == url::kAboutScheme)
+       || (scheme == kChromeUIScheme)
+-      || (scheme == kHeliumUIScheme);
++      || IsEmbedderUIScheme(scheme);
+   bool devtools_url = (scheme == kDevToolsScheme);
+   if (chrome_url || devtools_url || url::IsStandard(scheme)) {
+     // Replace the about: and helium: schemes with the chrome: scheme.
+-    std::string url(scheme == url::kAboutScheme || scheme == kHeliumUIScheme
++    std::string url(scheme == url::kAboutScheme || IsEmbedderUIScheme(scheme)
+                         ? kChromeUIScheme
+                         : scheme);
+     url.append(url::kStandardSchemeSeparator);
+@@ -757,10 +763,10 @@
+   return scheme1 == scheme2 ||
+          (scheme1 == url::kAboutScheme && scheme2 == kChromeUIScheme) ||
+          (scheme1 == kChromeUIScheme && scheme2 == url::kAboutScheme) ||
+-         (scheme1 == kHeliumUIScheme && scheme2 == url::kAboutScheme) ||
+-         (scheme1 == url::kAboutScheme && scheme2 == kHeliumUIScheme) ||
+-         (scheme1 == kHeliumUIScheme && scheme2 == kChromeUIScheme)   ||
+-         (scheme1 == kChromeUIScheme && scheme2 == kHeliumUIScheme);
++         (IsEmbedderUIScheme(scheme1) && scheme2 == url::kAboutScheme) ||
++         (scheme1 == url::kAboutScheme && IsEmbedderUIScheme(scheme2)) ||
++         (IsEmbedderUIScheme(scheme1) && scheme2 == kChromeUIScheme)   ||
++         (scheme1 == kChromeUIScheme && IsEmbedderUIScheme(scheme2));
+ }
+ 
+ }  // namespace url_formatter
+--- a/components/url_formatter/url_formatter.cc
++++ b/components/url_formatter/url_formatter.cc
+@@ -628,7 +628,7 @@
+     std::u16string result = FormatUrlWithAdjustments(
+         url, format_types & ~kFormatReplaceChromeProtocol, unescape_rules,
+         new_parsed, prefix_end, adjustments);
+-    base::ReplaceFirstSubstringAfterOffset(&result, 0, u"chrome", u"helium");
++    base::ReplaceFirstSubstringAfterOffset(&result, 0, u"chrome", u"rime");
+     return result;
+   }
+ 
+--- a/content/browser/renderer_host/render_widget_host_impl.cc
++++ b/content/browser/renderer_host/render_widget_host_impl.cc
+@@ -3197,7 +3197,8 @@
+       continue;
+     }
+     process->FilterURL(true, &url_info.url);
+-    if (url_info.url.SchemeIs(kHeliumUIScheme)) {
++    if (url_info.url.SchemeIs(kHeliumUIScheme) ||
++        url_info.url.SchemeIs(kLegacyHeliumUIScheme)) {
+       url_info.url = GURL(kBlockedURL);
+     }
+   }
+--- a/content/public/common/url_constants.h
++++ b/content/public/common/url_constants.h
+@@ -19,7 +19,10 @@
+ inline constexpr char kChromeDevToolsScheme[] = "devtools";
+ inline constexpr char kChromeErrorScheme[] = "chrome-error";
+ inline constexpr char kChromeUIScheme[] = "chrome";  // Used for WebUIs.
+-inline constexpr char kHeliumUIScheme[] = "helium";  // also used for webuis :3
++inline constexpr char kHeliumUIScheme[] = "rime";  // also used for webuis :3
++// Rime: the scheme Helium shows, still opened so links saved before Rime
++// showed rime:// keep working.
++inline constexpr char kLegacyHeliumUIScheme[] = "helium";
+ inline constexpr char kChromeNativeScheme[] = "chrome-native";
+ inline constexpr char kChromeUIUntrustedScheme[] = "chrome-untrusted";
+ inline constexpr char kViewSourceScheme[] = "view-source";

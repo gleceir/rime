@@ -65,8 +65,8 @@ constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
       policy {
         cookies_allowed: NO
         setting:
-          "Allow automatic browser updates in Rime services settings, or "
-          "turning off Rime services."
+          "Allow automatic browser updates in Helium services settings, or "
+          "turning off Helium services."
         policy_exception_justification: "Not implemented."
       })");
 

@@ -30,7 +30,7 @@ constexpr char16_t kUpdateCheck[] =
 constexpr char16_t kUpdateCheckDescription[] =
     u"Every six hours, Rime asks GitHub whether the repository it was built "
     u"from has newer commits, and puts a dot on the app menu if it does. "
-    u"Needs Rime services to be on.";
+    u"Needs Helium services to be on.";
 
 }  // namespace
 
@@ -54,6 +54,12 @@ void RimeSettingsWindowHandler::AddStrings(
       {"rimeWindowFilterNoResults", u"No settings here match your search."},
       {"rimeWindowFilterMore", u"Search All Settings"},
       {"rimeWindowAllSettings", u"All Settings"},
+      // The sidebar's entries are in title case, as Zen's are.
+      {"rimeWindowPaneSearch", u"Search Engine"},
+      {"rimeWindowPrivacy", u"Privacy and Security"},
+      {"rimeWindowServices", u"Helium Services"},
+      {"rimeWindowPasswords", u"Password Manager"},
+      {"rimeWindowSiteSettings", u"Site Settings"},
       {"rimeWindowExtensions", u"Extensions"},
       {"rimeWindowMoreSettings", u"More settings"},
       {"rimeWindowOpensInTab", u"Opens in a tab"},
@@ -107,7 +113,7 @@ void RimeSettingsWindowHandler::AddStrings(
     html_source->AddString(string.name, string.value);
   }
 
-  // Rime services' update toggle describes Helium's updater, which Rime
+  // Helium services' update toggle describes Helium's updater, which Rime
   // builds don't have. In Rime it only allows the check for newer commits.
   for (const char* name : {"rimeWindowUpdateCheck", "heliumUpdatesToggle"}) {
     html_source->AddString(name, kUpdateCheck);

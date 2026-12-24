@@ -450,7 +450,7 @@ export const PANES: Pane[] = [
   },
   {
     id: 'search',
-    title: 'searchPageTitle',
+    title: 'rimeWindowPaneSearch',
     icon: 'search',
     more: `${SETTINGS}/search`,
     groups: [
@@ -541,16 +541,20 @@ export const PANES: Pane[] = [
 ];
 
 export const SIDEBAR_LINKS: LinkItem[] = [
-  {label: 'privacyPageTitle', icon: 'privacy', url: `${SETTINGS}/privacy`},
+  {label: 'rimeWindowPrivacy', icon: 'privacy', url: `${SETTINGS}/privacy`},
   {
-    label: 'heliumServicesTitle',
+    label: 'rimeWindowServices',
     icon: 'services',
     url: `${SETTINGS}/privacy/services`,
   },
   // Helium has no Autofill section in settings; passwords have a page of
   // their own.
-  {label: 'passwords', icon: 'passwords', url: 'chrome://password-manager'},
-  {label: 'siteSettings', icon: 'siteSettings', url: `${SETTINGS}/content`},
+  {label: 'rimeWindowPasswords', icon: 'passwords', url: 'chrome://password-manager'},
+  {
+    label: 'rimeWindowSiteSettings',
+    icon: 'siteSettings',
+    url: `${SETTINGS}/content`,
+  },
   {
     label: 'rimeWindowExtensions',
     icon: 'extensions',

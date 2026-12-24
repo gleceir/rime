@@ -5,7 +5,7 @@
      </message>
      <message name="IDS_SETTINGS_NATIVE_FRAME_MATERIALS_DESCRIPTION" desc="Description for the toggle which enables native system materials on the browser frame.">
 -      Shows the Windows 11 acrylic material behind tabs and toolbars. Change the material in chrome://flags/#window-backdrop.
-+      Shows the Windows 11 acrylic material around the page and behind the tabs. Change the material in chrome://flags/#window-backdrop.
++      Shows the Windows 11 acrylic material around the page and behind the tabs. Change the material in rime://flags/#window-backdrop.
      </message>
      <message name="IDS_SETTINGS_RIME_ADAPTIVE_DARK_MODE" desc="Label for the toggle that shows light websites in dark colors.">
        Adaptive dark mode
