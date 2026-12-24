@@ -22,7 +22,7 @@ import prune_binaries
 import replace_resources
 from _common import ENCODING, get_logger
 
-from rime.utils import rime_names
+from rime.utils import rime_icons, rime_names
 
 from . import DOWNLOAD_CACHE, HELIUM_REPO, ROOT_DIR, SOURCE_TREE
 
@@ -103,6 +103,10 @@ def apply_rime_patches():
 def apply_patches():
     """Apply the shared helium-chromium patches, the Windows ones, then Rime's."""
     for patches_dir in (HELIUM_REPO / 'patches', ROOT_DIR / 'patches', RIME_PATCHES):
+        if patches_dir == RIME_PATCHES:
+            # Rime's Fluent icons replace Chromium's, which mounting won't overwrite.
+            get_logger().info('Replaced %d Chromium icons with Rime\'s',
+                              rime_icons.replace_upstream_icons(SOURCE_TREE))
         patches.apply_patches(
             patches.generate_patches_from_series(patches_dir, resolve=True),
             SOURCE_TREE,
