@@ -30,6 +30,28 @@
 
 namespace rime {
 
+bool CanColorPagePanel(BrowserView* browser_view) {
+  if (!ShouldShowPagePanelCard(*browser_view) ||
+      browser_view->GetProfile()->IsOffTheRecord()) {
+    return false;
+  }
+  const ui::NativeTheme* const native_theme = browser_view->GetNativeTheme();
+  return !native_theme ||
+         (native_theme->preferred_contrast() !=
+              ui::NativeTheme::PreferredContrast::kMore &&
+          native_theme->forced_colors() ==
+              ui::ColorProviderKey::ForcedColors::kNone);
+}
+
+bool IsSplitGlassPage(BrowserView* browser_view,
+                      content::WebContents* contents) {
+  return contents && browser_view->IsInSplitView() &&
+         CanColorPagePanel(browser_view) &&
+         helium::ShouldUseNativeFrameMaterials(browser_view) &&
+         (IsNewTabPageUrl(contents->GetLastCommittedURL()) ||
+          IsNewTabPageUrl(contents->GetVisibleURL()));
+}
+
 PageColorController::PageColorController(BrowserView* browser_view,
                                          views::View* panel_border)
     : browser_view_(browser_view), panel_border_(panel_border) {
@@ -122,8 +144,14 @@ void PageColorController::Update() {
   }
 
   const bool glass = ShouldShowGlassPage();
+  MultiContentsView* const multi = browser_view_->multi_contents_view();
+  // In a split view with header rows the toolbar heads the active page, so
+  // over a glass new tab page it is glass too.
+  const bool split_glass_toolbar =
+      multi && multi->has_pane_headers() &&
+      IsSplitGlassPage(browser_view_, web_contents());
   std::optional<SkColor> color;
-  if (glass) {
+  if (glass || split_glass_toolbar) {
     // The material's darkness follows the frame color, as in
     // BrowserFrameViewWin::OnPaint().
     const ui::ColorProvider* const color_provider = widget->GetColorProvider();
@@ -148,45 +176,33 @@ void PageColorController::Update() {
 
   // The new tab page is drawn straight onto the panel. In a split view the
   // other pages stay opaque, but a new tab page still has nothing of its own
-  // behind it, so it stands on the window material as it does alone, rather
-  // than on white.
-  auto is_new_tab_page = [](content::WebContents* page) {
-    return page && (IsNewTabPageUrl(page->GetLastCommittedURL()) ||
-                    IsNewTabPageUrl(page->GetVisibleURL()));
-  };
-  const bool split_on_material =
-      browser_view_->IsInSplitView() && CanColorPanel() &&
-      helium::ShouldUseNativeFrameMaterials(browser_view_.get());
-  if (MultiContentsView* const multi = browser_view_->multi_contents_view()) {
-    for (ContentsWebView* const view :
-         {multi->GetActiveContentsView(), multi->GetInactiveContentsView()}) {
-      if (!view) {
-        continue;
-      }
-      const bool on_glass = view == multi->GetActiveContentsView()
-                                ? glass || split_on_material
-                                : split_on_material;
-      view->SetBackgroundVisible(
-          !(on_glass && is_new_tab_page(view->web_contents())));
+  // behind it, so it stands on the window material as it does alone, its
+  // card darkened the same way, rather than on white.
+  if (!multi) {
+    return;
+  }
+  std::array<bool, 2> split_glass = {false, false};
+  const std::array<ContentsWebView*, 2> views = {
+      multi->GetActiveContentsView(), multi->GetInactiveContentsView()};
+  for (size_t i = 0; i < views.size(); ++i) {
+    ContentsWebView* const view = views[i];
+    if (!view) {
+      continue;
     }
+    split_glass[i] = IsSplitGlassPage(browser_view_, view->web_contents());
+    // Alone, the active page is the one the glass check looked at.
+    view->SetBackgroundVisible(!((i == 0 && glass) || split_glass[i]));
   }
-}
-
-bool PageColorController::CanColorPanel() {
-  if (!ShouldShowPagePanelCard(*browser_view_) ||
-      browser_view_->GetProfile()->IsOffTheRecord()) {
-    return false;
+  if (split_glass != split_glass_) {
+    split_glass_ = split_glass;
+    // The cards, the header rows and the toolbar follow on the next layout.
+    multi->InvalidateLayout();
+    browser_view_->InvalidateLayout();
   }
-  const ui::NativeTheme* const native_theme = browser_view_->GetNativeTheme();
-  return !native_theme ||
-         (native_theme->preferred_contrast() !=
-              ui::NativeTheme::PreferredContrast::kMore &&
-          native_theme->forced_colors() ==
-              ui::ColorProviderKey::ForcedColors::kNone);
 }
 
 bool PageColorController::ShouldShowGlassPage() {
-  if (!CanColorPanel() ||
+  if (!CanColorPagePanel(browser_view_) ||
       !helium::ShouldUseNativeFrameMaterials(browser_view_.get()) ||
       browser_view_->IsInSplitView()) {
     return false;
@@ -199,7 +215,7 @@ bool PageColorController::ShouldShowGlassPage() {
 }
 
 std::optional<SkColor> PageColorController::GetDesiredColor() {
-  if (!CanColorPanel()) {
+  if (!CanColorPagePanel(browser_view_)) {
     return std::nullopt;
   }
   content::WebContents* const contents = web_contents();

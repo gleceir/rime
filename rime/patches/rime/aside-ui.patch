@@ -18262,7 +18262,7 @@
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
  #include "ui/base/resource/resource_bundle_win.h"
-@@ -478,10 +482,9 @@
+@@ -478,10 +482,12 @@
      // Rime: the system material shows through the whole window. Tint it with
      // the theme's frame color so themes and accent colors still come through,
      // the way Zen tints its translucent sidebar.
@@ -18275,8 +18275,11 @@
 +    canvas->DrawColor(rime::GetBackdropTint(hwnd, GetTitlebarColor()));
      return;
    }
++  // Rime: the page panel is inset from the window edges, and without the
++  // material nothing else paints the frame around it.
++  canvas->DrawColor(GetTitlebarColor());
    PaintTitlebar(canvas);
-@@ -767,6 +770,23 @@
+@@ -767,6 +773,23 @@
            ? (TitlebarHeight(false) - WindowTopY())
            : GetFrameHeight();
  

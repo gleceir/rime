@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_UI_VIEWS_RIME_PAGE_COLOR_CONTROLLER_H_
 #define CHROME_BROWSER_UI_VIEWS_RIME_PAGE_COLOR_CONTROLLER_H_
 
+#include <array>
 #include <optional>
 
 #include "base/callback_list.h"
@@ -16,11 +17,24 @@
 
 class BrowserView;
 
+namespace content {
+class WebContents;
+}  // namespace content
+
 namespace views {
 class View;
 }  // namespace views
 
 namespace rime {
+
+// Whether the page panel of `browser_view` can show the window material: it
+// has to be there, with the material behind it, in the normal contrast mode.
+bool CanColorPagePanel(BrowserView* browser_view);
+
+// Whether `contents`, one of the pages of `browser_view`'s split view, is a
+// new tab page standing on the window material, darkened as it is alone.
+bool IsSplitGlassPage(BrowserView* browser_view,
+                      content::WebContents* contents);
 
 // Gives the toolbar the color of the active page while the toolbar and page
 // form one panel: the page's theme color if it has one, otherwise its
@@ -57,9 +71,6 @@ class PageColorController : public TabStripModelObserver,
   void ScheduleUpdate();
   void Update();
 
-  // Whether the page panel can show the window material: it has to be there,
-  // with the material behind it, in the normal contrast mode.
-  bool CanColorPanel();
   bool ShouldShowGlassPage();
   std::optional<SkColor> GetDesiredColor();
 
@@ -69,6 +80,8 @@ class PageColorController : public TabStripModelObserver,
   // Translucent window: the settings window's page shows the material.
   PrefChangeRegistrar pref_change_registrar_;
   bool update_scheduled_ = false;
+  // Which split pages, active first, were glass at the last update.
+  std::array<bool, 2> split_glass_ = {false, false};
 
   base::WeakPtrFactory<PageColorController> weak_factory_{this};
 };

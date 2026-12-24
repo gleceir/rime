@@ -15,7 +15,8 @@ namespace rime {
 
 // Sits behind the split pages in the page panel and paints the soft shadow of
 // each page's card, header row included, and on a light frame a barely-there
-// edge around it. It leaves the cards themselves clear and ignores events.
+// edge around it. It leaves the cards themselves clear, except to darken a
+// glass new tab page's, and ignores events.
 class SplitTrayView : public views::View {
   METADATA_HEADER(SplitTrayView, views::View)
 
@@ -34,6 +35,11 @@ class SplitTrayView : public views::View {
   // The cards lifted off the tray by a drag, which leave no shadow behind.
   void SetLiftedPanes(const std::array<bool, 2>& lifted);
 
+  // The cards, in the order of SetPanes(), whose pages are glass new tab
+  // pages. The tray darkens those cards itself, as the page panel does for
+  // the new tab page alone.
+  void SetGlassPanes(const std::array<bool, 2>& glass);
+
   // views::View:
   void OnPaint(gfx::Canvas* canvas) override;
 
@@ -41,6 +47,7 @@ class SplitTrayView : public views::View {
   std::array<gfx::Rect, 2> panes_;
   std::optional<int> active_index_;
   std::array<bool, 2> lifted_ = {false, false};
+  std::array<bool, 2> glass_ = {false, false};
 };
 
 }  // namespace rime

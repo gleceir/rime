@@ -796,9 +796,12 @@ def write_settings_window_icons(font):
     x_min, y_min, x_max, y_max = bounds.bounds
     shift_x = canvas / 2 - (x_min + x_max) / 2 * scale
     shift_y = canvas / 2 - (2 * upem - y_min - y_max) / 2 * scale
-    if straight:
-      shift_x = round(shift_x)
-      shift_y = round(shift_y)
+    # The font draws its glyphs on the 16 px grid, so centring them can only
+    # move them off it: an odd-sized glyph, like Link's 9 px, would land on
+    # half pixels and blur. Whole pixels only, which keeps a glyph that is a
+    # half pixel off center where the font put it.
+    shift_x = round(shift_x)
+    shift_y = round(shift_y)
     pen = SvgPen(glyph_set, scale, (shift_x, shift_y), upem)
     recording.replay(pen)
     out.append("  // %s (U+%04X)." % (label, codepoint))

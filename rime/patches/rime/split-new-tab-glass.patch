@@ -1,0 +1,132 @@
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -49,6 +49,7 @@
+ #include "chrome/browser/ui/views/infobars/infobar_container_view.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/page_color.h"
++#include "chrome/browser/ui/views/rime/page_color_controller.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/rime/split_view_style.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel.h"
+@@ -2084,6 +2085,15 @@
+       rime::IsGlassPage(views().browser_view->GetWidget())) {
+     background->SetVisible(false);
+   }
++  // Rime: in a split view with header rows the toolbar heads the active
++  // page, and over a glass new tab page the split tray darkens its row.
++  if (auto* const browser_view =
++          views::AsViewClass<BrowserView>(views().browser_view.get());
++      browser_view && rime_page_panel && layout_data_->rime_pane_headers &&
++      rime::IsSplitGlassPage(browser_view,
++                             browser_view->GetActiveWebContents())) {
++    background->SetVisible(false);
++  }
+   CustomCornersBackground::Corners corners;
+   if (rime_page_panel) {
+     CustomCornersBackground::Corner panel_corner;
+--- a/chrome/browser/ui/views/frame/multi_contents_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
+@@ -34,6 +34,7 @@
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/new_tab_footer/footer_web_view.h"
++#include "chrome/browser/ui/views/rime/page_color_controller.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+ #include "chrome/browser/ui/views/rime/split_pane_drag.h"
+ #include "chrome/browser/ui/views/rime/split_pane_header_view.h"
+@@ -88,12 +89,13 @@
+ }
+ 
+ // Shades the cards of the two pages, header rows of `header_height` above
+-// them included, and marks the active one.
++// them included, marks the active one, and darkens the `glass` ones.
+ void UpdateSplitTray(const views::View* multi_contents_view,
+                      gfx::Rect first,
+                      gfx::Rect second,
+                      int header_height,
+-                     bool first_active) {
++                     bool first_active,
++                     const std::array<bool, 2>& glass) {
+   rime::SplitTrayView* const tray = GetSplitTray(multi_contents_view);
+   if (!tray) {
+     return;
+@@ -101,6 +103,7 @@
+   first.Inset(gfx::Insets::TLBR(-header_height, 0, 0, 0));
+   second.Inset(gfx::Insets::TLBR(-header_height, 0, 0, 0));
+   tray->SetPanes(first, second, first_active ? 0 : 1);
++  tray->SetGlassPanes(glass);
+ }
+ 
+ }  // namespace
+@@ -728,7 +731,8 @@
+     UpdateSplitTray(this, first->bounds, second->bounds,
+                     pane_headers ? pane_header_height_ : 0,
+                     GetActiveContentsContainerView() ==
+-                        contents_container_views_[0]);
++                        contents_container_views_[0],
++                    GetSplitGlassPanes());
+     // The header keeps clear of the caption buttons when it is at the top
+     // of the trailing page.
+     if (const auto* header = layout.GetLayoutFor(pane_header_.get());
+@@ -738,6 +742,8 @@
+       pane_header_->SetTrailingReserve(
+           at_trailing_top ? pane_header_trailing_reserve_ : 0);
+       pane_header_->SetContents(GetInactiveContentsView()->web_contents());
++      pane_header_->SetGlass(rime::IsSplitGlassPage(
++          browser_view_, GetInactiveContentsView()->web_contents()));
+       drag_panes.emplace();
+       drag_panes->cards = {first->bounds, second->bounds};
+       for (size_t i = 0; i < 2; ++i) {
+@@ -1090,8 +1096,11 @@
+                     contents_container_views_[1]->bounds(),
+                     pane_headers ? pane_header_height_ : 0,
+                     GetActiveContentsContainerView() ==
+-                        contents_container_views_[0]);
++                        contents_container_views_[0],
++                    GetSplitGlassPanes());
+     pane_header_->SetContents(GetInactiveContentsView()->web_contents());
++    pane_header_->SetGlass(rime::IsSplitGlassPage(
++        browser_view_, GetInactiveContentsView()->web_contents()));
+   }
+ 
+   for (auto& contents_container_view : contents_container_views_) {
+@@ -1221,6 +1230,16 @@
+   InvalidateLayout(/*avoid_propagate_during_layout=*/true);
+ }
+ 
++std::array<bool, 2> MultiContentsView::GetSplitGlassPanes() const {
++  std::array<bool, 2> glass = {false, false};
++  for (size_t i = 0; i < 2 && i < contents_container_views_.size(); ++i) {
++    glass[i] = rime::IsSplitGlassPage(
++        browser_view_,
++        contents_container_views_[i]->contents_view()->web_contents());
++  }
++  return glass;
++}
++
+ std::optional<gfx::Rect> MultiContentsView::GetActivePaneBounds(
+     const gfx::Size& size) const {
+   if (!IsInSplitView()) {
+--- a/chrome/browser/ui/views/frame/multi_contents_view.h
++++ b/chrome/browser/ui/views/frame/multi_contents_view.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_MULTI_CONTENTS_VIEW_H_
+ #define CHROME_BROWSER_UI_VIEWS_FRAME_MULTI_CONTENTS_VIEW_H_
+ 
++#include <array>
+ #include <memory>
+ #include <optional>
+ 
+@@ -203,9 +204,12 @@
+   // view, and a slim header over the other one, which keeps `trailing_reserve`
+   // clear at the view's trailing edge for the caption buttons. 0 for none.
+   void SetPaneHeaders(int height, int trailing_reserve);
++  bool has_pane_headers() const { return pane_header_height_ > 0; }
+   // Rime: the active page's bounds, its header row included, were the view
+   // `size`. Empty when not split.
+   std::optional<gfx::Rect> GetActivePaneBounds(const gfx::Size& size) const;
++  // Rime: which of the two pages, in order, are glass new tab pages.
++  std::array<bool, 2> GetSplitGlassPanes() const;
+   const gfx::Insets& split_view_insets_for_testing() const {
+     return split_view_insets_;
+   }

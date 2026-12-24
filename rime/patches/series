@@ -40,3 +40,4 @@ rime/split-tab-click.patch
 rime/design-consistency.patch
 rime/unified-look.patch
 rime/rime-scheme.patch
+rime/split-new-tab-glass.patch

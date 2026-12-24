@@ -8,6 +8,7 @@
 
 #include "base/functional/bind.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/browser/favicon/favicon_utils.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
@@ -17,6 +18,8 @@
 #include "chrome/browser/ui/views/rime/tab_row_icons.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/vector_icons/vector_icons.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/skia/include/core/SkRRect.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -24,11 +27,13 @@
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
 #include "ui/base/models/image_model.h"
+#include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/events/event.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/favicon_size.h"
+#include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/image/image.h"
@@ -140,6 +145,16 @@ void SplitPaneHeaderView::SetTrailingReserve(int reserve) {
   UpdateCaptionColor();
 }
 
+void SplitPaneHeaderView::SetGlass(bool glass) {
+  if (glass_ == glass) {
+    return;
+  }
+  glass_ = glass;
+  Update();
+  UpdateCaptionColor();
+  SchedulePaint();
+}
+
 void SplitPaneHeaderView::UpdateCaptionColor() {
   std::optional<SkColor> color;
   if (GetVisible() && trailing_reserve_ > 0 && GetColorProvider()) {
@@ -182,10 +197,12 @@ void SplitPaneHeaderView::OnPaint(gfx::Canvas* canvas) {
       {radius, radius}, {radius, radius}, {0, 0}, {0, 0}};
   SkRRect rrect;
   rrect.setRectRadii(gfx::RectFToSkRect(gfx::RectF(GetLocalBounds())), radii);
-  cc::PaintFlags flags;
-  flags.setAntiAlias(true);
-  flags.setColor(GetHeaderColor());
-  canvas->sk_canvas()->drawRRect(rrect, flags);
+  if (!glass_) {
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(GetHeaderColor());
+    canvas->sk_canvas()->drawRRect(rrect, flags);
+  }
 
   PaintSplitGrip(canvas, GetGripCenter(),
                  GetPageColorForeground(GetHeaderColor()),
@@ -331,6 +348,14 @@ void SplitPaneHeaderView::Update() {
             favicon::ContentFaviconDriver::FromWebContents(contents);
         driver && !driver->GetFavicon().IsEmpty()) {
       icon = ui::ImageModel::FromImage(driver->GetFavicon());
+      // Built-in pages' icons are grey, and the tab strip recolors them to
+      // suit the tabs; so does the header, to suit itself.
+      if (favicon::ShouldThemifyFaviconForEntry(
+              contents->GetController().GetLastCommittedEntry())) {
+        const SkColor header = GetHeaderColor();
+        icon = ui::ImageModel::FromImageSkia(favicon::ThemeFavicon(
+            *driver->GetFavicon().ToImageSkia(), foreground, header, header));
+      }
     }
   }
   if (icon.IsEmpty()) {
@@ -365,6 +390,14 @@ SkColor SplitPaneHeaderView::GetForegroundColor() const {
 }
 
 SkColor SplitPaneHeaderView::GetHeaderColor() const {
+  // Over a glass page, the opaque stand-in for the darkened material, so the
+  // title and icons suit it.
+  if (glass_) {
+    const ui::ColorProvider* const color_provider = GetColorProvider();
+    return GetGlassPageColor(
+        !color_provider ||
+        color_utils::IsDark(color_provider->GetColor(ui::kColorFrameActive)));
+  }
   return GetSplitPaneHeaderColor(web_contents(), GetColorProvider());
 }
 

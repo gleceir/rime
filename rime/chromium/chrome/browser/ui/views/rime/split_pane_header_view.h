@@ -57,6 +57,10 @@ class SplitPaneHeaderView : public views::View,
   // Room left clear at the trailing end, for the window's caption buttons.
   void SetTrailingReserve(int reserve);
 
+  // Whether the page is a glass new tab page, whose card the split tray
+  // darkens: the header then has no color of its own over it.
+  void SetGlass(bool glass);
+
   // The color of the header's icons and text, which reads on the page's color.
   SkColor GetForegroundColor() const;
 
@@ -105,6 +109,7 @@ class SplitPaneHeaderView : public views::View,
   raw_ptr<views::Label> title_ = nullptr;
   raw_ptr<views::ImageButton> close_button_ = nullptr;
   int trailing_reserve_ = 0;
+  bool glass_ = false;
   bool grip_hovered_ = false;
   bool grip_pressed_ = false;
   base::ScopedObservation<favicon::FaviconDriver,
