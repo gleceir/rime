@@ -1,7 +1,7 @@
-# Rime brand: Deep dip
+# Rime brand: Flipped
 
-The Rime mark is an iceberg drawn as one solid shape: a tall peak, a smaller second tip with a deep
-rounded dip between them, and a shallow base that comes to an off-center point.
+The Rime mark is an iceberg drawn as one solid shape: a small tip on the left, a rounded dip, a tall
+peak on the right, and a shallow base that comes to an off-center point.
 
 | File | Use |
 | --- | --- |
