@@ -3,8 +3,8 @@
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
 """Renders Rime's branding from resources/branding into rime/resources.
 
-app-icon.svg, the mark on its black rounded square, gives the app, document and
-Start tile icons and the full-color logos. app-icon-flat.svg, the same icon on
+app-icon.svg, the mark in frost with no tile behind it, gives the app,
+document and Start tile icons and the full-color logos. app-icon-flat.svg, the same icon on
 teal, gives the color vector icon. logo.svg, the mark on its own, gives
 the monochrome logos, the browser's vector icons and the favicons.
 

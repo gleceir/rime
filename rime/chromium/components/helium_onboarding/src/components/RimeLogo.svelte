@@ -1,7 +1,7 @@
 <!-- You can use, redistribute, and/or modify this source code under
      the terms of the GPL-3.0 license that can be found in the LICENSE file. -->
 
-<!-- Rime's soft crystal mark, from resources/branding, in place of Helium's
+<!-- Rime's iceberg mark, from resources/branding, in place of Helium's
      logo. It takes the same props as HeliumLogo from @imput/helium-prism. It
      is drawn in frost, as on the new tab page: logo-frost.svg's ice gradient
      on a dark page and its deeper version on a light one. -->
@@ -21,7 +21,7 @@
 </script>
 
 <span class={["rime-logo", className]} style:height aria-hidden="true">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="162 162 700 700">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 9 100 82.5">
         <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" class="frost-top" />
@@ -30,10 +30,7 @@
         </defs>
         <path
             fill="url(#{gradientId})"
-            stroke="url(#{gradientId})"
-            stroke-width="64"
-            stroke-linejoin="round"
-            d="M574.0 276.0L512.0 198.0L450.0 276.0L450.0 748.0L512.0 826.0L574.0 748.0ZM338.6 340.3L240.1 355.0L276.6 447.7L685.4 683.7L783.9 669.0L747.4 576.3ZM276.6 576.3L240.1 669.0L338.6 683.7L747.4 447.7L783.9 355.0L685.4 340.3Z"
+            d="M0.76 68.94L13.83 39.99A7.92 7.92 0 0 1 25.87 36.97L28.2 38.76A7.92 7.92 0 0 0 39.72 36.7L53.5 14.78A11.08 11.08 0 0 1 72.85 15.83L99.14 69.86A7.12 7.12 0 0 1 95.1 79.7L66.35 89.79A10.55 10.55 0 0 1 60.72 90.17L5.81 78.84A7.12 7.12 0 0 1 0.76 68.94Z"
         />
     </svg>
 </span>

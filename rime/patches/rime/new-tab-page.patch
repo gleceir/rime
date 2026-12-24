@@ -87,11 +87,11 @@
 +
 +#rimeLogo {
 +  flex-shrink: 0;
-+  height: 56px;
-+  margin-bottom: 28px;
++  height: 66px;
++  margin-bottom: 26px;
 +  opacity: 0.95;
 +  position: static;
-+  width: 56px;
++  width: 80px;
 +}
 +
 +#rimeLogo .top {
@@ -152,14 +152,14 @@
 -        ` : ''}
 +      <!-- Rime: the frost mark from resources/branding/logo-frost.svg, over
 +           a search box and nothing else. -->
-+      <svg id="rimeLogo" viewBox="0 0 100 100" aria-hidden="true">
++      <svg id="rimeLogo" viewBox="0 9 100 82.5" aria-hidden="true">
 +        <defs>
 +          <linearGradient id="rimeLogoGradient" x1="0" y1="0" x2="0" y2="1">
 +            <stop class="top" offset="0"></stop>
 +            <stop class="bottom" offset="1"></stop>
 +          </linearGradient>
 +        </defs>
-+        <path fill="url(#rimeLogoGradient)" d="M62.58 86.98L53.62 98.25A4.62 4.62 0 0 1 46.38 98.25L37.42 86.98A4.62 4.62 0 0 1 36.42 84.1L36.42 15.9A4.62 4.62 0 0 1 37.42 13.02L46.38 1.75A4.62 4.62 0 0 1 53.62 1.75L62.58 13.02A4.62 4.62 0 0 1 63.58 15.9L63.58 84.1A4.62 4.62 0 0 1 62.58 86.98ZM88.32 57.6L93.6 70.99A4.62 4.62 0 0 1 89.97 77.26L75.74 79.39A4.62 4.62 0 0 1 72.75 78.82L13.67 44.71A4.62 4.62 0 0 1 11.68 42.4L6.4 29.01A4.62 4.62 0 0 1 10.03 22.74L24.26 20.61A4.62 4.62 0 0 1 27.25 21.18L86.33 55.29A4.62 4.62 0 0 1 88.32 57.6ZM75.74 20.61L89.97 22.74A4.62 4.62 0 0 1 93.6 29.01L88.32 42.4A4.62 4.62 0 0 1 86.33 44.71L27.25 78.82A4.62 4.62 0 0 1 24.26 79.39L10.03 77.26A4.62 4.62 0 0 1 6.4 70.99L11.68 57.6A4.62 4.62 0 0 1 13.67 55.29L72.75 21.18A4.62 4.62 0 0 1 75.74 20.61Z"></path>
++        <path fill="url(#rimeLogoGradient)" d="M0.76 68.94L13.83 39.99A7.92 7.92 0 0 1 25.87 36.97L28.2 38.76A7.92 7.92 0 0 0 39.72 36.7L53.5 14.78A11.08 11.08 0 0 1 72.85 15.83L99.14 69.86A7.12 7.12 0 0 1 95.1 79.7L66.35 89.79A10.55 10.55 0 0 1 60.72 90.17L5.81 78.84A7.12 7.12 0 0 1 0.76 68.94Z"></path>
 +      </svg>
 +      <div id="searchboxContainer">
 +        <ntp-searchbox id="searchbox" ?is-dark="${this.isThemeDark_()}"
