@@ -3,14 +3,15 @@
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
 """Renders Rime's branding from resources/branding into rime/resources.
 
-app-icon.svg, the mark on its navy rounded square, gives the app, document and
-Start tile icons and the full-color logos. app-icon-flat.svg, the same icon in
-flat colors, gives the color vector icon. logo.svg, the mark on its own, gives
+app-icon.svg, the mark on its black rounded square, gives the app, document and
+Start tile icons and the full-color logos. app-icon-flat.svg, the same icon on
+teal, gives the color vector icon. logo.svg, the mark on its own, gives
 the monochrome logos, the browser's vector icons and the favicons.
 
-The mark is drawn as polygons with a thick round-joined stroke. Chromium's
-vector icons can't stroke, so the stroke is turned into the outline it draws:
-each polygon grown by half the stroke width, with an arc at each corner.
+The mark is either one filled path, used as it is, or polygons with a thick
+round-joined stroke. Chromium's vector icons can't stroke, so a stroke is turned
+into the outline it draws: each polygon grown by half the stroke width, with an
+arc at each corner.
 
 Every bitmap is rasterized from the SVGs at its final pixel size, by a headless
 Chromium, instead of being scaled down from one large image, so small icons
@@ -98,6 +99,32 @@ def _grown(polygon, r):
     return ''.join(out) + 'Z'
 
 
+def _outline_points(d):
+    """Points along a filled path of lines and circular arcs under 180 degrees,
+    close enough together to measure it by."""
+    points = []
+    for command in path_to_icon(d, lambda p: p):
+        if command[0] == 'CLOSE':
+            continue
+        assert command[0] != 'CUBIC_TO', 'the mark is expected to be lines and arcs'
+        end = command[-2:]
+        if command[0] == 'ARC_TO':
+            (x0, y0), (x1, y1) = points[-1], end
+            r, _, _, large, sweep = command[1:6]
+            assert not large
+            chord = math.dist((x0, y0), end)
+            # The center is this far off the chord's middle.
+            off = math.sqrt(max(r * r - chord * chord / 4, 0)) * (1 if sweep else -1)
+            cx = (x0 + x1) / 2 - (y1 - y0) / chord * off
+            cy = (y0 + y1) / 2 + (x1 - x0) / chord * off
+            a0 = math.atan2(y0 - cy, x0 - cx)
+            turn = math.remainder(math.atan2(y1 - cy, x1 - cx) - a0, math.tau)
+            points += [(cx + r * math.cos(a0 + turn * i / 64),
+                        cy + r * math.sin(a0 + turn * i / 64)) for i in range(1, 64)]
+        points.append(end)
+    return points
+
+
 def _drawing(svg_file):
     """The file's SVG without its <metadata>."""
     text = svg_file.read_text(encoding='utf-8')
@@ -118,11 +145,15 @@ class Logo:
         assert (x, y, w, h) == (0, 0, w, w), 'logo.svg is expected to be square'
         self.size = w
         path, = _paths(logo)
-        assert path.get('stroke-linejoin') == 'round'
         self.mark_color = path.get('fill')
         radius = float(path.get('stroke-width', 0)) / 2
-        polygons = _polygons(path.get('d'))
-        self.mark_ds = [_grown(polygon, radius) for polygon in polygons]
+        if radius:
+            assert path.get('stroke-linejoin') == 'round'
+            polygons = _polygons(path.get('d'))
+            self.mark_ds = [_grown(polygon, radius) for polygon in polygons]
+        else:
+            polygons = [_outline_points(path.get('d'))]
+            self.mark_ds = [path.get('d')]
         # The square around the canvas's center that just holds the mark, for
         # logos that fill their canvas.
         c = w / 2
