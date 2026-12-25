@@ -141,7 +141,10 @@ void AddPageColorMixer(ui::ColorProvider* provider,
   const SkColor bg = SkColorSetA(*key.app_background_color, SK_AlphaOPAQUE);
   const SkColor fg = GetPageColorForeground(bg);
   const SkColor text = color_utils::AlphaBlend(fg, bg, SkAlpha{0xF0});
-  const SkColor icon = color_utils::AlphaBlend(fg, bg, SkAlpha{0xCC});
+  // Icons are dimmer than text, as Zen's are (70% of its 80% text color):
+  // anti-aliased strokes look smoother at lower contrast. Hovered and pressed
+  // icons brighten to the text color.
+  const SkColor icon = color_utils::AlphaBlend(fg, bg, SkAlpha{0x8F});
   const SkColor dimmed = color_utils::AlphaBlend(fg, bg, SkAlpha{0x99});
   const SkColor inactive = color_utils::AlphaBlend(fg, bg, SkAlpha{0x61});
   const SkColor separator = color_utils::AlphaBlend(fg, bg, SkAlpha{0x3A});

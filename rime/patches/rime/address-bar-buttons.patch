@@ -19,7 +19,7 @@
           edit_bookmarks_enabled_.GetValue() && url.is_valid() && !IsNTPUrl(url);
  }
  
-@@ -123,18 +131,10 @@
+@@ -123,18 +131,11 @@
  
    page_action_controller_->OverrideImage(
        kActionBookmarkThisTab,
@@ -37,12 +37,13 @@
 -                 .duration = starred ? base::Milliseconds(400)
 -                                     : base::Milliseconds(250)})
 -          : std::nullopt);
-+      // Rime: a bookmark ribbon in the Fluent style, filled once the page is
-+      // bookmarked. It takes the toolbar's icon color either way, and has no
-+      // animation, since Chrome's animates a star.
-+      ui::ImageModel::FromVectorIcon(starred ? rime::kBookmarkFilledIcon
-+                                             : rime::kBookmarkIcon),
-+      page_actions::PageActionColorSource::kForeground, std::nullopt);
++      // Rime: an outline bookmark ribbon, in the accent color once the page is
++      // bookmarked (Rime's icons are all outline, so it doesn't fill). It has
++      // no animation, since Chrome's animates a star.
++      ui::ImageModel::FromVectorIcon(rime::kBookmarkIcon),
++      starred ? page_actions::PageActionColorSource::kCascadingAccent
++              : page_actions::PageActionColorSource::kForeground,
++      std::nullopt);
  }
 --- a/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h
 +++ b/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.h
