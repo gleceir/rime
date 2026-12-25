@@ -55,9 +55,14 @@ constexpr SkColor kGlassPageLightColor = SkColorSetRGB(0xE0, 0xE0, 0xE2);
 // the window material beside it, which share these colors.
 constexpr SkColor kInkDropBase = SkColorSetRGB(0x80, 0x80, 0x80);
 
-// Colors the sidebar shares with the toolbar's mixers. They keep the values
-// they have without the page color.
-constexpr ui::ColorId kSidebarColorIds[] = {
+// Colors that keep the values they have without the page color. Chrome saves
+// the avatar colors as the profile's (GetDefaultAvatarColors()), and a change
+// to them rebuilds the profile's shortcut icon, which refreshes every icon on
+// the desktop: following the page color, that happened on each tab switch.
+// The rest are colors the sidebar shares with the toolbar's mixers.
+constexpr ui::ColorId kBaseColorIds[] = {
+    kColorAvatarStroke,
+    kColorAvatarFillForContrast,
     kColorTabBackgroundActiveFrameActive,
     kColorTabBackgroundActiveFrameInactive,
     kColorTabBackgroundInactiveFrameActive,
@@ -234,7 +239,7 @@ void AddPageColorMixer(ui::ColorProvider* provider,
   mixer[kColorFindBarButtonIconHovered] = {panel_text};
   mixer[kColorFindBarButtonIconDisabled] = {on_panel(0x61)};
 
-  for (const ui::ColorId id : kSidebarColorIds) {
+  for (const ui::ColorId id : kBaseColorIds) {
     mixer[id] = {base->GetColor(id)};
   }
 }
