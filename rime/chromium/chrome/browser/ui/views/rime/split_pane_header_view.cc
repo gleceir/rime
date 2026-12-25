@@ -9,14 +9,18 @@
 #include "base/functional/bind.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/favicon/favicon_utils.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/rime/rime_prefs.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
 #include "chrome/browser/ui/views/rime/caption_color.h"
 #include "chrome/browser/ui/views/rime/page_color.h"
 #include "chrome/browser/ui/views/rime/split_pane_drag.h"
+#include "chrome/browser/ui/views/rime/split_pane_menu.h"
 #include "chrome/browser/ui/views/rime/tab_row_icons.h"
 #include "components/favicon/content/content_favicon_driver.h"
+#include "components/prefs/pref_service.h"
 #include "components/vector_icons/vector_icons.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
@@ -30,7 +34,13 @@
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/events/event.h"
+#include "ui/gfx/animation/animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/font.h"
+#include "ui/gfx/font_list.h"
+#include "ui/gfx/scoped_canvas.h"
+#include "ui/gfx/text_utils.h"
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/favicon_size.h"
 #include "ui/gfx/image/image_skia.h"
@@ -66,33 +76,36 @@ constexpr int kCloseIconSize = kTabCloseButtonSize;
 constexpr SkAlpha kTitleAlpha = 0xA6;
 constexpr SkAlpha kCloseAlpha = 0x8C;
 
-// The close button's hover square, as on a tab: a faint wash of the header's
-// foreground.
+// The two-step close, as in Dia's CloseConfirmationView: the pill's label,
+// how long it waits for the second click, and how fast it widens.
+constexpr char16_t kConfirmCloseLabel[] = u"Close?";
+constexpr char16_t kConfirmCloseAccessibleName[] = u"Click again to close";
+constexpr base::TimeDelta kConfirmCloseTimeout = base::Seconds(3);
+constexpr base::TimeDelta kConfirmCloseDuration = base::Milliseconds(150);
+constexpr int kConfirmLabelSize = 12;
+constexpr int kConfirmLeadingPadding = 10;
+
+// The close button's background, which the header paints: a hover square as
+// on a tab, or the "Close?" pill.
 class CloseButtonBackground : public views::Background {
  public:
   explicit CloseButtonBackground(const SplitPaneHeaderView* header)
       : header_(header) {}
 
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
-    const auto* const button = views::AsViewClass<views::Button>(view);
-    if (!button || (button->GetState() != views::Button::STATE_HOVERED &&
-                    button->GetState() != views::Button::STATE_PRESSED)) {
-      return;
+    if (const auto* const button = views::AsViewClass<views::Button>(view)) {
+      header_->PaintCloseButtonBackground(canvas, *button);
     }
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(SkColorSetA(header_->GetForegroundColor(),
-                               button->GetState() ==
-                                       views::Button::STATE_PRESSED
-                                   ? 0x24
-                                   : 0x14));
-    canvas->DrawRoundRect(gfx::RectF(view->GetLocalBounds()),
-                          kTabCloseButtonCornerRadius, flags);
   }
 
  private:
   const raw_ptr<const SplitPaneHeaderView> header_;
 };
+
+gfx::FontList GetConfirmFontList(const gfx::FontList& base) {
+  return base.DeriveWithSizeDelta(kConfirmLabelSize - base.GetFontSize())
+      .DeriveWithWeight(gfx::Font::Weight::MEDIUM);
+}
 
 }  // namespace
 
@@ -108,14 +121,22 @@ SplitPaneHeaderView::SplitPaneHeaderView(TabStripModel* tab_strip_model)
   title_->SetSubpixelRenderingEnabled(false);
   title_->SetCanProcessEventsWithinSubtree(false);
   close_button_ = AddChildView(std::make_unique<views::ImageButton>(
-      base::BindRepeating(&SplitPaneHeaderView::CloseTab,
+      base::BindRepeating(&SplitPaneHeaderView::OnClosePressed,
                           base::Unretained(this))));
-  close_button_->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
+  // The icon keeps to the trailing end while the button widens into the
+  // "Close?" pill.
+  close_button_->SetImageHorizontalAlignment(views::ImageButton::ALIGN_RIGHT);
   close_button_->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
   close_button_->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_APP_CLOSE));
   close_button_->SetTooltipText(l10n_util::GetStringUTF16(IDS_APP_CLOSE));
   close_button_->SetBackground(std::make_unique<CloseButtonBackground>(this));
+  close_state_subscription_ = close_button_->AddStateChangedCallback(
+      base::BindRepeating(&SplitPaneHeaderView::OnCloseButtonStateChanged,
+                          base::Unretained(this)));
+  confirm_animation_.SetSlideDuration(kConfirmCloseDuration);
+  confirm_animation_.SetTweenType(gfx::Tween::EASE_OUT);
+  set_context_menu_controller(this);
   SetVisible(false);
 }
 
@@ -125,6 +146,9 @@ void SplitPaneHeaderView::SetContents(content::WebContents* contents) {
   if (web_contents() == contents) {
     return;
   }
+  SetConfirmingClose(false);
+  confirm_animation_.Reset();
+  InvalidateLayout();
   Observe(contents);
   favicon_observation_.Reset();
   if (contents) {
@@ -165,6 +189,10 @@ void SplitPaneHeaderView::UpdateCaptionColor() {
 
 void SplitPaneHeaderView::VisibilityChanged(views::View* starting_from,
                                             bool is_visible) {
+  if (!is_visible) {
+    SetConfirmingClose(false);
+    confirm_animation_.Reset();
+  }
   UpdateCaptionColor();
 }
 
@@ -179,11 +207,15 @@ void SplitPaneHeaderView::Layout(PassKey) {
   favicon_->SetBounds(x, center_y - gfx::kFaviconSize / 2, gfx::kFaviconSize,
                       gfx::kFaviconSize);
   x += gfx::kFaviconSize + kIconToTitle;
-  const int close_x = std::max(
-      x, bounds.right() - trailing_reserve_ - kTrailingPadding -
-             kCloseButtonSize);
+  // The button widens toward the title as it turns into the "Close?" pill.
+  const int close_width = gfx::Tween::IntValueBetween(
+      confirm_animation_.GetCurrentValue(), kCloseButtonSize,
+      GetConfirmWidth());
+  const int close_right = bounds.right() - trailing_reserve_ - kTrailingPadding;
+  const int close_x = std::max(x, close_right - close_width);
   close_button_->SetBounds(close_x, center_y - kCloseButtonSize / 2,
-                           kCloseButtonSize, kCloseButtonSize);
+                           std::max(kCloseButtonSize, close_right - close_x),
+                           kCloseButtonSize);
   const int title_height = title_->GetPreferredSize().height();
   title_->SetBounds(x, center_y - title_height / 2,
                     std::max(0, close_x - kTitleToClose - x), title_height);
@@ -368,18 +400,24 @@ void SplitPaneHeaderView::Update() {
   title_->SetText(contents ? contents->GetTitle() : std::u16string());
   title_->SetEnabledColor(SkColorSetA(foreground, kTitleAlpha));
 
+  // On the "Close?" pill, the icon takes the pill's foreground.
+  const SkColor close_foreground =
+      confirming_close_ ? GetPageColorForeground(GetConfirmColor())
+                        : foreground;
   close_button_->SetImageModel(
       views::Button::STATE_NORMAL,
-      ui::ImageModel::FromVectorIcon(kTabCloseIcon,
-                                     SkColorSetA(foreground, kCloseAlpha),
-                                     kCloseIconSize));
+      ui::ImageModel::FromVectorIcon(
+          kTabCloseIcon,
+          confirming_close_ ? close_foreground
+                            : SkColorSetA(foreground, kCloseAlpha),
+          kCloseIconSize));
   close_button_->SetImageModel(
       views::Button::STATE_HOVERED,
-      ui::ImageModel::FromVectorIcon(kTabCloseIcon, foreground,
+      ui::ImageModel::FromVectorIcon(kTabCloseIcon, close_foreground,
                                      kCloseIconSize));
   close_button_->SetImageModel(
       views::Button::STATE_PRESSED,
-      ui::ImageModel::FromVectorIcon(kTabCloseIcon, foreground,
+      ui::ImageModel::FromVectorIcon(kTabCloseIcon, close_foreground,
                                      kCloseIconSize));
   UpdateCaptionColor();
   SchedulePaint();
@@ -441,6 +479,143 @@ void SplitPaneHeaderView::Activate() {
   }
   tab_strip_model_->ActivateTabAt(index);
   contents->Focus();
+}
+
+void SplitPaneHeaderView::OnClosePressed() {
+  if (confirming_close_ || !ShouldConfirmClose()) {
+    SetConfirmingClose(false);
+    CloseTab();
+    return;
+  }
+  SetConfirmingClose(true);
+}
+
+bool SplitPaneHeaderView::ShouldConfirmClose() const {
+  Profile* const profile = tab_strip_model_->profile();
+  return profile &&
+         profile->GetPrefs()->GetBoolean(prefs::kSplitConfirmClose);
+}
+
+void SplitPaneHeaderView::SetConfirmingClose(bool confirming) {
+  if (confirming_close_ == confirming) {
+    return;
+  }
+  confirming_close_ = confirming;
+  confirm_timer_.Stop();
+  if (confirming) {
+    confirm_timer_.Start(
+        FROM_HERE, kConfirmCloseTimeout,
+        base::BindOnce(&SplitPaneHeaderView::SetConfirmingClose,
+                       base::Unretained(this), false));
+  }
+  const std::u16string name = confirming
+                                  ? std::u16string(kConfirmCloseAccessibleName)
+                                  : l10n_util::GetStringUTF16(IDS_APP_CLOSE);
+  close_button_->GetViewAccessibility().SetName(name);
+  close_button_->SetTooltipText(confirming ? std::u16string() : name);
+
+  if (!gfx::Animation::ShouldRenderRichAnimation()) {
+    confirm_animation_.Reset(confirming ? 1.0 : 0.0);
+    InvalidateLayout();
+  } else if (confirming) {
+    confirm_animation_.Show();
+  } else {
+    confirm_animation_.Hide();
+  }
+  Update();
+}
+
+void SplitPaneHeaderView::OnCloseButtonStateChanged() {
+  // Moving the pointer off the pill puts it back.
+  if (confirming_close_ &&
+      close_button_->GetState() == views::Button::STATE_NORMAL &&
+      !close_button_->IsMouseHovered()) {
+    SetConfirmingClose(false);
+  }
+}
+
+SkColor SplitPaneHeaderView::GetConfirmColor() const {
+  const ui::ColorProvider* const color_provider = GetColorProvider();
+  return color_provider
+             ? color_provider->GetColor(ui::kColorAlertHighSeverity)
+             : SkColorSetRGB(0xC4, 0x2B, 0x1C);
+}
+
+int SplitPaneHeaderView::GetConfirmWidth() const {
+  return kConfirmLeadingPadding +
+         gfx::GetStringWidth(kConfirmCloseLabel,
+                             GetConfirmFontList(title_->font_list())) +
+         kCloseButtonSize;
+}
+
+void SplitPaneHeaderView::PaintCloseButtonBackground(
+    gfx::Canvas* canvas,
+    const views::Button& button) const {
+  const gfx::RectF bounds(button.GetLocalBounds());
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  const double progress = confirm_animation_.GetCurrentValue();
+  if (progress > 0) {
+    // The pill fades in from the hover square as it widens, and rounds off.
+    const SkColor color = GetConfirmColor();
+    flags.setColor(SkColorSetA(
+        color, gfx::Tween::IntValueBetween(progress, 0, SkColorGetA(color))));
+    canvas->DrawRoundRect(
+        bounds,
+        gfx::Tween::FloatValueBetween(progress, kTabCloseButtonCornerRadius,
+                                      bounds.height() / 2),
+        flags);
+    const gfx::Rect label_bounds(
+        kConfirmLeadingPadding, 0,
+        button.width() - kConfirmLeadingPadding - kCloseButtonSize,
+        button.height());
+    if (label_bounds.width() > 0) {
+      gfx::ScopedCanvas scoped_canvas(canvas);
+      canvas->ClipRect(label_bounds);
+      const SkColor label_color = GetPageColorForeground(color);
+      canvas->DrawStringRectWithFlags(
+          kConfirmCloseLabel, GetConfirmFontList(title_->font_list()),
+          SkColorSetA(label_color, gfx::Tween::IntValueBetween(
+                                       progress, 0, SkColorGetA(label_color))),
+          label_bounds, gfx::Canvas::TEXT_ALIGN_LEFT | gfx::Canvas::NO_ELLIPSIS);
+    }
+    return;
+  }
+  if (button.GetState() != views::Button::STATE_HOVERED &&
+      button.GetState() != views::Button::STATE_PRESSED) {
+    return;
+  }
+  flags.setColor(SkColorSetA(
+      GetForegroundColor(),
+      button.GetState() == views::Button::STATE_PRESSED ? 0x24 : 0x14));
+  canvas->DrawRoundRect(bounds, kTabCloseButtonCornerRadius, flags);
+}
+
+void SplitPaneHeaderView::AnimationProgressed(const gfx::Animation* animation) {
+  InvalidateLayout();
+  close_button_->SchedulePaint();
+}
+
+void SplitPaneHeaderView::AnimationEnded(const gfx::Animation* animation) {
+  InvalidateLayout();
+  close_button_->SchedulePaint();
+}
+
+void SplitPaneHeaderView::ShowContextMenuForViewImpl(
+    views::View* source,
+    const gfx::Point& point,
+    ui::mojom::MenuSourceType source_type) {
+  if (!web_contents()) {
+    return;
+  }
+  if (SplitPaneDrag* const drag = SplitPaneDrag::ForView(this);
+      drag && drag->IsDragging()) {
+    return;
+  }
+  if (!menu_) {
+    menu_ = std::make_unique<SplitPaneMenu>();
+  }
+  menu_->Show(this, tab_strip_model_, web_contents(), point, source_type);
 }
 
 void SplitPaneHeaderView::CloseTab() {

@@ -107,6 +107,7 @@ class SplitPaneDrag : public views::ViewObserver,
   void SetPanes(std::optional<SplitPanes> panes);
   bool HasPanes() const { return panes_.has_value(); }
   content::WebContents* GetActiveContents() const;
+  TabStripModel* tab_strip_model() const { return tab_strip_model_; }
 
   // For the view that holds the pages. The toolbar heads the active page's
   // card and lies over that view there, so the row belongs to the toolbar.

@@ -1,0 +1,232 @@
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -7,6 +7,7 @@
+ 
+ source_set("common") {
+   sources = [
++    "//chrome/browser/ui/views/rime/split_tab_merge.h",
+     "dragged_tabs_container.h",
+     "pinned_tab_container_view.h",
+     "root_tab_collection_node.h",
+@@ -53,6 +54,7 @@
+     "//chrome/browser/ui/views/rime/tab_group_rime_style.h",
+     "//chrome/browser/ui/views/rime/split_tab_float_property.cc",
+     "//chrome/browser/ui/views/rime/split_tab_float_property.h",
++    "//chrome/browser/ui/views/rime/split_tab_merge.cc",
+     "child_view_targeter_delegate.cc",
+     "child_view_targeter_delegate.h",
+     "dragged_tabs_container.cc",
+@@ -166,6 +168,7 @@
+     "//components/contextual_tasks/public:feature_list",
+     "//components/performance_manager",
+     "//components/prefs",
++    "//components/split_tabs",
+     "//components/tab_groups",
+     "//components/tabs:impl",
+     "//content/public/browser",
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/tabs/common/dragged_tabs_container.h"
+ 
+ #include <algorithm>
++#include <variant>
+ 
+ #include "base/auto_reset.h"
+ #include "base/callback_list.h"
+@@ -16,6 +17,7 @@
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
++#include "chrome/browser/ui/views/rime/split_tab_merge.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_drag_handler.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
+@@ -189,6 +191,11 @@
+   return true;
+ }
+ 
++void DraggedTabsContainer::HandleTabDrop(
++    TabDragTarget::DragController& controller) {
++  rime_split_merge_.Drop();
++}
++
+ void DraggedTabsContainer::HandleTabDragEnteredContainer() {
+   last_move_drag_x_ = std::nullopt;
+   CHECK(collection_node_);
+@@ -264,6 +271,11 @@
+ 
+   const auto& session_data = controller.GetSessionData();
+   BuildDragLayout(session_data);
++  // Rime: a single tab can be dragged onto another to make a split.
++  rime_split_merge_.Start(session_data.tab_drag_data_.size() == 1 &&
++                                  !session_data.group_header_drag_data_
++                              ? session_data.tab_drag_data_[0].contents.get()
++                              : nullptr);
+ 
+   InitializeDragStartAnimation(controller);
+   // Invalidate layout so the target layout recalculates now that
+@@ -517,6 +529,7 @@
+   }
+   dragging_views_.clear();
+   dragged_view_observations_.RemoveAllObservations();
++  rime_split_merge_.Reset();
+   animating_views_start_offsets_.clear();
+   drag_start_animation_.Reset(0.0);
+   dragging_views_bounds_ = gfx::Rect();
+@@ -755,6 +768,12 @@
+ void DraggedTabsContainer::HandleTabDragInContainer(
+     const gfx::Rect& dragged_tab_bounds,
+     const gfx::Point& point_in_container) {
++  // Rime: held over the middle of another tab, a dragged tab stays, to make a
++  // split with it, rather than moving past it.
++  if (HoldRimeSplitMerge(dragged_tab_bounds)) {
++    return;
++  }
++
+   // Only reorder tabs if the drag has moved beyond a minimum threshold since
+   // the last move to prevent rapid jitter and oscillation.
+   if (drag_axes_ == DragAxes::kHorizontalOnly &&
+@@ -790,6 +809,43 @@
+   }
+ }
+ 
++bool DraggedTabsContainer::HoldRimeSplitMerge(
++    const gfx::Rect& dragged_tab_bounds) {
++  const gfx::Point center = dragged_tab_bounds.CenterPoint();
++  if (drag_axes_ != DragAxes::kVerticalOnly || !collection_node_ ||
++      collection_node_->orientation() != TabStripOrientation::kVertical) {
++    return rime_split_merge_.Update(nullptr, nullptr, gfx::Rect(), false,
++                                    center);
++  }
++  // The tab under the dragged tab's middle, as the layout has it.
++  bool is_after_dragged_views = false;
++  for (const auto& child_layout : GetLayoutForDrag().child_layouts) {
++    if (GetDragHandler().IsViewDragging(*child_layout.child_view)) {
++      is_after_dragged_views = true;
++      continue;
++    }
++    const TabCollectionNode* const node =
++        child_layout.visible
++            ? GetCollectionNodeFromView(*child_layout.child_view)
++            : nullptr;
++    if (!node || center.y() < child_layout.bounds.y() ||
++        center.y() >= child_layout.bounds.bottom()) {
++      continue;
++    }
++    const tabs::TabInterface* const tab =
++        node->type() == TabCollectionNode::Type::TAB
++            ? std::get<tabs::ConstDanglingUntriagedTabInterface>(
++                  node->GetNodeData())
++                  .get()
++            : nullptr;
++    return rime_split_merge_.Update(child_layout.child_view, tab,
++                                    child_layout.bounds,
++                                    is_after_dragged_views, center);
++  }
++  return rime_split_merge_.Update(nullptr, nullptr, gfx::Rect(), false,
++                                  center);
++}
++
+ const TabCollectionNode* DraggedTabsContainer::GetTargetForTabDrag(
+     const views::ProposedLayout& layout,
+     const gfx::Rect& dragged_tab_bounds) const {
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
+@@ -10,6 +10,7 @@
+ #include "base/memory/raw_ref.h"
+ #include "base/scoped_multi_source_observation.h"
+ #include "base/scoped_observation.h"
++#include "chrome/browser/ui/views/rime/split_tab_merge.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_drag_scroll_handler.h"
+ #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
+ #include "ui/gfx/animation/animation_delegate.h"
+@@ -66,7 +67,7 @@
+   void OnTabDragExited(const gfx::Point& point_in_screen) final;
+   void OnTabDragEnded() final;
+   bool CanDropTab() final;
+-  void HandleTabDrop(TabDragTarget::DragController& controller) final {}
++  void HandleTabDrop(TabDragTarget::DragController& controller) final;
+   base::CallbackListSubscription RegisterWillDestroyCallback(
+       base::OnceClosure callback) final;
+ 
+@@ -148,6 +149,11 @@
+   // Gets the collection node from the view.
+   virtual const TabCollectionNode* GetCollectionNodeFromView(
+       const views::View& view) const = 0;
++
++  // Rime: whether a tab dragged to `dragged_tab_bounds` is held over another
++  // tab, to make a split with it, and keeps its place. See
++  // rime::SplitTabMerge.
++  bool HoldRimeSplitMerge(const gfx::Rect& dragged_tab_bounds);
+ 
+   // Handles a dragged tab that is parented within this target.
+   // `point_in_container` is a point relative to this target's view.
+@@ -290,6 +296,9 @@
+ 
+   // True while resetting drag state in ResetDragState().
+   bool is_resetting_drag_state_ = false;
++
++  // Rime: dragging a tab onto another to make a split.
++  rime::SplitTabMerge rime_split_merge_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_DRAGGED_TABS_CONTAINER_H_
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -42,6 +42,7 @@
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/rime/pinned_return_button.h"
++#include "chrome/browser/ui/views/rime/split_tab_merge.h"
+ #include "chrome/browser/ui/views/rime/tab_rename.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+@@ -966,6 +967,8 @@
+ 
+   tab_styling()->PaintTab(canvas);
+   container_accent_->Paint(canvas, *this, *tab_styling(), IsActive());
++  // Rime: lit while a dragged tab is held over it, to make a split.
++  rime::PaintSplitDropTarget(canvas, *this);
+ 
+   views::View::OnPaint(canvas);
+ }
+--- a/chrome/browser/ui/views/tabs/shared/new_tab_button.cc
++++ b/chrome/browser/ui/views/tabs/shared/new_tab_button.cc
+@@ -8,14 +8,17 @@
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
+ #include "build/build_config.h"
++#include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/ui/actions/chrome_action_id.h"
+ #include "chrome/browser/ui/browser_actions.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/tabs/shared/new_tab_button_menu_model.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "ui/actions/actions.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/compositor/layer.h"
+@@ -120,6 +123,18 @@
+ 
+ void NewTabButton::NotifyClick(const ui::Event& event) {
+   base::RecordAction(base::UserMetricsAction("NewTab_Button"));
++  // Rime: Alt-click opens a new tab in a split with the current one, as in
++  // Dia, unless the current tab is already split.
++  if (event.IsAltDown()) {
++    const tabs::TabInterface* const active_tab =
++        browser_->GetTabStripModel()->GetActiveTab();
++    if (active_tab && !active_tab->IsSplit() &&
++        chrome::IsCommandEnabled(browser_, IDC_NEW_SPLIT_TAB)) {
++      NotifyWillInvokeAction();
++      chrome::ExecuteCommand(browser_, IDC_NEW_SPLIT_TAB);
++      return;
++    }
++  }
+ #if BUILDFLAG(IS_LINUX)
+   if (event.IsMouseEvent()) {
+     const ui::MouseEvent& mouse = static_cast<const ui::MouseEvent&>(event);

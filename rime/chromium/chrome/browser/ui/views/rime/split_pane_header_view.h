@@ -4,15 +4,21 @@
 #ifndef CHROME_BROWSER_UI_VIEWS_RIME_SPLIT_PANE_HEADER_VIEW_H_
 #define CHROME_BROWSER_UI_VIEWS_RIME_SPLIT_PANE_HEADER_VIEW_H_
 
+#include <memory>
 #include <optional>
 
 #include "base/memory/raw_ptr.h"
+#include "base/callback_list.h"
 #include "base/scoped_observation.h"
+#include "base/timer/timer.h"
 #include "components/favicon/core/favicon_driver.h"
 #include "components/favicon/core/favicon_driver_observer.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/gfx/animation/animation_delegate.h"
+#include "ui/gfx/animation/slide_animation.h"
+#include "ui/views/context_menu_controller.h"
 #include "ui/views/view.h"
 
 class TabStripModel;
@@ -21,13 +27,20 @@ namespace ui {
 class ColorProvider;
 }
 
+namespace gfx {
+class Canvas;
+}
+
 namespace views {
+class Button;
 class ImageButton;
 class ImageView;
 class Label;
 }  // namespace views
 
 namespace rime {
+
+class SplitPaneMenu;
 
 // The color of a split page's header: the page's own color, as the toolbar
 // takes the color of the page that has focus.
@@ -40,7 +53,15 @@ SkColor GetSplitPaneHeaderColor(content::WebContents* contents,
 // takes the page's own color, so it reads as the top of the page's card. A
 // click anywhere else on it moves the focus to the page, and the toolbar with
 // it. The grip drags the page; see SplitPaneDrag.
+//
+// With rime.split_confirm_close on, the close button asks first, as in Dia:
+// the first click widens it into a red "Close?" pill, a second click closes,
+// and moving the pointer off it or waiting a few seconds puts it back. A
+// right-click on the header shows the split menu for the page, whose
+// "Separate views" pulls it out into a tab of its own.
 class SplitPaneHeaderView : public views::View,
+                            public views::ContextMenuController,
+                            public gfx::AnimationDelegate,
                             public content::WebContentsObserver,
                             public favicon::FaviconDriverObserver {
   METADATA_HEADER(SplitPaneHeaderView, views::View)
@@ -64,6 +85,11 @@ class SplitPaneHeaderView : public views::View,
   // The color of the header's icons and text, which reads on the page's color.
   SkColor GetForegroundColor() const;
 
+  // Paints the close button's background: the hover square, or the "Close?"
+  // pill while the button asks to confirm.
+  void PaintCloseButtonBackground(gfx::Canvas* canvas,
+                                  const views::Button& button) const;
+
   // views::View:
   void Layout(PassKey) override;
   void OnPaint(gfx::Canvas* canvas) override;
@@ -77,6 +103,16 @@ class SplitPaneHeaderView : public views::View,
   void OnThemeChanged() override;
   void VisibilityChanged(views::View* starting_from, bool is_visible) override;
   void RemovedFromWidget() override;
+
+  // views::ContextMenuController:
+  void ShowContextMenuForViewImpl(
+      views::View* source,
+      const gfx::Point& point,
+      ui::mojom::MenuSourceType source_type) override;
+
+  // gfx::AnimationDelegate:
+  void AnimationProgressed(const gfx::Animation* animation) override;
+  void AnimationEnded(const gfx::Animation* animation) override;
 
   // content::WebContentsObserver:
   void TitleWasSet(content::NavigationEntry* entry) override;
@@ -103,6 +139,15 @@ class SplitPaneHeaderView : public views::View,
   bool IsOnGrip(const gfx::Point& point) const;
   void SetGripHovered(bool hovered);
   void CloseTab();
+  // The close button's press: closes, or asks first.
+  void OnClosePressed();
+  bool ShouldConfirmClose() const;
+  // Turns the close button into the "Close?" pill, or back.
+  void SetConfirmingClose(bool confirming);
+  void OnCloseButtonStateChanged();
+  SkColor GetConfirmColor() const;
+  // The width of the "Close?" pill, with its label and the close icon.
+  int GetConfirmWidth() const;
 
   const raw_ptr<TabStripModel> tab_strip_model_;
   raw_ptr<views::ImageView> favicon_ = nullptr;
@@ -112,6 +157,13 @@ class SplitPaneHeaderView : public views::View,
   bool glass_ = false;
   bool grip_hovered_ = false;
   bool grip_pressed_ = false;
+  // Whether the close button is the "Close?" pill, waiting for a second
+  // click.
+  bool confirming_close_ = false;
+  gfx::SlideAnimation confirm_animation_{this};
+  base::OneShotTimer confirm_timer_;
+  base::CallbackListSubscription close_state_subscription_;
+  std::unique_ptr<SplitPaneMenu> menu_;
   base::ScopedObservation<favicon::FaviconDriver,
                           favicon::FaviconDriverObserver>
       favicon_observation_{this};

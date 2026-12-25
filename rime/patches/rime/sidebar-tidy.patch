@@ -1,0 +1,88 @@
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -571,6 +571,7 @@
+     "//chrome/browser/ui/views/tabs/common:impl",
+     "//chrome/browser/ui/views/rime:saved_groups_shelf",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
++    "//chrome/browser/ui/views/rime:sidebar_tidy",
+     "//chrome/browser/ui/views/tabs/organizer",
+     "//chrome/browser/ui/web_applications",
+     "//chrome/browser/ui:view_ids",
+@@ -815,6 +816,7 @@
+     "//chrome/browser/ui/views/rime:page_color",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
+     "//chrome/browser/ui/views/rime:split_view_style",
++    "//chrome/browser/ui/views/rime:tab_cleanup",
+     "//chrome/browser/ui/views/rime:tab_switcher",
+     "//brave/browser/containers:navigator",
+     "//chrome/browser/tab_contents",
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -217,6 +217,7 @@
+ #include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/rime/page_color_controller.h"
+ #include "chrome/browser/ui/views/rime/peek_controller.h"
++#include "chrome/browser/ui/views/rime/tab_cleanup.h"
+ #include "chrome/browser/ui/views/rime/tab_switcher_view.h"
+ #include "chrome/browser/ui/rime/little_rime.h"
+ #include "chrome/browser/ui/rime/settings_window.h"
+@@ -5519,6 +5520,12 @@
+   if (!rime_tab_switcher_) {
+     rime_tab_switcher_ = std::make_unique<rime::TabSwitcherController>(this);
+   }
++  // Rime: cleanup of idle tabs, in normal windows only.
++  if (!rime_tab_cleanup_ &&
++      browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
++      !rime::IsLittleRime(browser_) && !rime::IsSettingsWindow(browser_)) {
++    rime_tab_cleanup_ = std::make_unique<rime::TabCleanup>(browser_);
++  }
+   // Rime: match the toolbar to the page.
+   if (!rime_page_color_) {
+     rime_page_color_ = std::make_unique<rime::PageColorController>(
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -122,6 +122,7 @@
+ class PageColorController;
+ class PagePanelBorderView;
+ class PeekController;
++class TabCleanup;
+ class TabSwitcherController;
+ }  // namespace rime
+ 
+@@ -1482,6 +1483,9 @@
+   // Rime: shows links in a card over the page.
+   std::unique_ptr<rime::PeekController> rime_peek_;
+ 
++  // Rime: the opt-in cleanup of idle tabs into a saved group.
++  std::unique_ptr<rime::TabCleanup> rime_tab_cleanup_;
++
+   // Rime: the visual Ctrl+Tab switcher.
+   std::unique_ptr<rime::TabSwitcherController> rime_tab_switcher_;
+ 
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -46,6 +46,7 @@
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/rime/saved_groups_shelf.h"
+ #include "chrome/browser/ui/views/rime/sidebar_header_view.h"
++#include "chrome/browser/ui/views/rime/sidebar_tidy.h"
+ #include "chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h"
+ #include "chrome/browser/ui/views/tabs/common/root_tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+@@ -965,6 +966,8 @@
+   if (tab_strip_view()) {
+     tab_strip_view()->SetNewTabRow(
+         bottom_button_container_->TakeNewTabButton());
++    // Rime: the "+N tabs" pill and the "Clear" link.
++    rime::AttachSidebarTidy(tab_strip_view(), browser_view()->browser(), this);
+   }
+ }
+ 
+@@ -972,6 +975,7 @@
+     views::View* view) {
+   // Rime: see AddTabStripView().
+   if (auto* const strip = views::AsViewClass<TabStripView>(view)) {
++    rime::DetachSidebarTidy(strip);
+     bottom_button_container_->RestoreNewTabButton(strip->TakeNewTabRow());
+   }
+   on_animation_update_subscription_.reset();

@@ -137,3 +137,18 @@ source_set("settings_window") {
     "//url",
   ]
 }
+
+source_set("tab_custom_title") {
+  sources = [
+    "tab_custom_title.cc",
+    "tab_custom_title.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/sessions",
+    "//components/sessions",
+    "//components/tabs:public",
+    "//content/public/browser",
+  ]
+}

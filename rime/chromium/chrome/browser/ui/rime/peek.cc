@@ -115,6 +115,58 @@ bool IsTriggerClick(prefs::PeekTrigger trigger,
   return false;
 }
 
+// Whether a link opened with `disposition` was clicked with Shift and
+// `trigger`'s modifier, which opens it in a split with the current tab. With
+// Shift as the trigger, and with Ctrl, it is Ctrl+Shift. Pages send a
+// shift-alt-click as a new window, and a ctrl-shift-click as a foreground tab.
+bool IsSplitTriggerClick(prefs::PeekTrigger trigger,
+                         WindowOpenDisposition disposition) {
+#if BUILDFLAG(IS_WIN)
+  switch (trigger) {
+    case prefs::PeekTrigger::kAlt:
+      return disposition == WindowOpenDisposition::kNewWindow &&
+             (::GetKeyState(VK_MENU) & 0x8000);
+    case prefs::PeekTrigger::kShift:
+    case prefs::PeekTrigger::kCtrl:
+      return disposition == WindowOpenDisposition::kNewForegroundTab &&
+             (::GetKeyState(VK_CONTROL) & 0x8000) &&
+             (::GetKeyState(VK_SHIFT) & 0x8000);
+  }
+#endif
+  return false;
+}
+
+// Opens a link clicked with Shift and the Peek trigger in a split with
+// `source`, as Dia does for Shift+Alt. Chromium's split disposition pairs a
+// new tab with the source tab, or, if it is already split, opens the link in
+// the other page of the split.
+bool MaybeOpenLinkInSplit(BrowserWindowInterface* browser,
+                          content::WebContents* source,
+                          const content::OpenURLParams& params) {
+  if (!source || !browser ||
+      browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
+      !IsPeekEnabled(browser->GetProfile()) || !params.is_renderer_initiated ||
+      !params.user_gesture || params.post_data ||
+      !ui::PageTransitionCoreTypeIs(params.transition,
+                                    ui::PAGE_TRANSITION_LINK) ||
+      !params.url.SchemeIsHTTPOrHTTPS() ||
+      !IsSplitTriggerClick(GetPeekTrigger(browser->GetProfile()),
+                           params.disposition)) {
+    return false;
+  }
+  tabs::TabInterface* const tab =
+      tabs::TabInterface::MaybeGetFromContents(source);
+  if (!tab || !tab->IsActivated() ||
+      tab->GetBrowserWindowInterface() != browser) {
+    return false;
+  }
+  content::OpenURLParams split_params = params;
+  split_params.disposition = WindowOpenDisposition::kNewSplitView;
+  split_params.frame_tree_node_id = content::FrameTreeNodeId();
+  source->OpenURL(split_params, /*navigation_handle_callback=*/{});
+  return true;
+}
+
 void OpenInPeekLater(base::WeakPtr<content::WebContents> contents,
                      content::OpenURLParams params) {
   if (!contents) {
@@ -184,6 +236,9 @@ bool IsPeekEnabled(Profile* profile) {
 bool MaybeOpenLinkInPeek(BrowserWindowInterface* browser,
                          content::WebContents* source,
                          const content::OpenURLParams& params) {
+  if (MaybeOpenLinkInSplit(browser, source, params)) {
+    return true;
+  }
   // Links from the context menu are browser-initiated, and window.open()
   // popups don't come through here.
   if (source && browser && params.is_renderer_initiated &&

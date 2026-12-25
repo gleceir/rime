@@ -1,0 +1,67 @@
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -815,6 +815,7 @@
+     "//chrome/browser/ui/views/rime:page_color",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
+     "//chrome/browser/ui/views/rime:split_view_style",
++    "//chrome/browser/ui/views/rime:tab_switcher",
+     "//brave/browser/containers:navigator",
+     "//chrome/browser/tab_contents",
+     "//ui/strings",
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -217,6 +217,7 @@
+ #include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/rime/page_color_controller.h"
+ #include "chrome/browser/ui/views/rime/peek_controller.h"
++#include "chrome/browser/ui/views/rime/tab_switcher_view.h"
+ #include "chrome/browser/ui/rime/little_rime.h"
+ #include "chrome/browser/ui/rime/settings_window.h"
+ #include "chrome/browser/ui/views/rime/page_panel_border_view.h"
+@@ -5514,6 +5515,10 @@
+   if (!rime_peek_) {
+     rime_peek_ = std::make_unique<rime::PeekController>(this);
+   }
++  // Rime: the visual Ctrl+Tab switcher.
++  if (!rime_tab_switcher_) {
++    rime_tab_switcher_ = std::make_unique<rime::TabSwitcherController>(this);
++  }
+   // Rime: match the toolbar to the page.
+   if (!rime_page_color_) {
+     rime_page_color_ = std::make_unique<rime::PageColorController>(
+@@ -5776,6 +5781,15 @@
+   // still possible the command cannot be executed now.
+   if (!FindCommandIdForAccelerator(accelerator, &command_id)) {
+     return false;
++  }
++
++  // Rime: Ctrl+Tab opens the tab switcher, which switches when Ctrl is let go.
++  if ((command_id == IDC_CYCLE_TO_NEXT_TAB ||
++       command_id == IDC_CYCLE_TO_PREV_TAB) &&
++      rime_tab_switcher_ && chrome::IsCommandEnabled(browser_, command_id) &&
++      rime_tab_switcher_->HandleCycleCommand(command_id ==
++                                             IDC_CYCLE_TO_NEXT_TAB)) {
++    return true;
+   }
+ 
+   UpdateAcceleratorMetrics(accelerator, command_id);
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -122,6 +122,7 @@
+ class PageColorController;
+ class PagePanelBorderView;
+ class PeekController;
++class TabSwitcherController;
+ }  // namespace rime
+ 
+ namespace ui {
+@@ -1481,6 +1482,9 @@
+   // Rime: shows links in a card over the page.
+   std::unique_ptr<rime::PeekController> rime_peek_;
+ 
++  // Rime: the visual Ctrl+Tab switcher.
++  std::unique_ptr<rime::TabSwitcherController> rime_tab_switcher_;
++
+   mutable base::WeakPtrFactory<BrowserView> weak_ptr_factory_{this};
+ };
+ 

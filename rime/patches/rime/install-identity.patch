@@ -1,0 +1,131 @@
+--- a/chrome/install_static/chromium_install_modes.h
++++ b/chrome/install_static/chromium_install_modes.h
+@@ -17,11 +17,13 @@
+ 
+ // The brand-specific company name to be included as a component of the install
+ // and user data directory paths. May be empty if no such dir is to be used.
+-inline constexpr wchar_t kCompanyPathName[] = L"imput";
++// Rime installs on its own, beside Helium: %LOCALAPPDATA%\Rime holds both
++// Application and User Data.
++inline constexpr wchar_t kCompanyPathName[] = L"";
+ 
+ // The brand-specific product name to be included as a component of the install
+ // and user data directory paths.
+-inline constexpr wchar_t kProductPathName[] = L"Helium";
++inline constexpr wchar_t kProductPathName[] = L"Rime";
+ 
+ // The brand-specific safe browsing client name.
+ inline constexpr char kSafeBrowsingName[] = "helium";
+@@ -53,35 +55,37 @@
+             L"",  // Empty install_suffix for the primary install mode.
+         .logo_suffix = L"",  // No logo suffix for the primary install mode.
+         .app_guid =
+-            L"{FB68A146-637A-48C2-A0C4-1565DE45FEBD}",
+-        .base_app_name = L"Helium",              // A distinct base_app_name.
+-        .base_app_id = L"Helium",                // A distinct base_app_id.
+-        .browser_prog_id_prefix = L"HeliumHTM",  // Browser ProgID prefix.
++            L"{038DBCD1-931E-4801-902A-4D395025E4FF}",
++        .base_app_name = L"Rime",              // A distinct base_app_name.
++        .base_app_id = L"Rime",                // A distinct base_app_id.
++        .browser_prog_id_prefix = L"RimeHTM",  // Browser ProgID prefix.
+         .browser_prog_id_description =
+-            L"Helium HTML Document",  // Browser ProgID description.
+-        .direct_launch_url_scheme = "helium",
+-        .pdf_prog_id_prefix = L"HeliumPDF",  // PDF ProgID prefix.
++            L"Rime HTML Document",  // Browser ProgID description.
++        // No OS-wide launch scheme: "helium:" is Helium's, and "rime" would
++        // overlap Rime's alias for chrome:// pages.
++        .direct_launch_url_scheme = "",
++        .pdf_prog_id_prefix = L"RimePDF",  // PDF ProgID prefix.
+         .pdf_prog_id_description =
+-            L"Helium PDF Document",  // PDF ProgID description.
++            L"Rime PDF Document",  // PDF ProgID description.
+         .active_setup_guid =
+-            L"{FB68A146-637A-48C2-A0C4-1565DE45FEBD}",  // Active Setup
++            L"{E962B241-6633-4D36-A2AD-B5E94C48EAD5}",  // Active Setup
+                                                         // GUID.
+-        .toast_activator_clsid = {0xE9852F6C,
+-                                  0x08D6,
+-                                  0x4EC9,
+-                                  {0xBD, 0x14, 0x8A, 0x0F, 0xDE, 0x97, 0x51,
+-                                   0x59}},  // Toast Activator CLSID.
+-        .elevator_clsid = {0x140DE20F,
+-                           0x6DB4,
+-                           0x4D6B,
+-                           {0x8B, 0xFE, 0x83, 0xBF, 0x8C, 0xA1, 0xB1,
+-                            0xB0}},  // Elevator CLSID.
+-        .elevator_iid = {0xC89A04FF,
+-                         0xc6,
+-                         0x4966,
+-                         {0x94, 0xb2, 0x5a, 0xfe, 0xc6, 0xfe, 0xd9,
+-                          0x3a}},  // IElevator IID and TypeLib
+-        // {C89A04FF-00C6-4966-94B2-5AFEC6FED93A}.
++        .toast_activator_clsid = {0xB0DB6B02,
++                                  0x4569,
++                                  0x40A9,
++                                  {0x85, 0xAE, 0x11, 0x1E, 0x8C, 0xFA, 0xD4,
++                                   0x46}},  // Toast Activator CLSID.
++        .elevator_clsid = {0x2597676B,
++                           0x9B1C,
++                           0x4649,
++                           {0xA1, 0x45, 0xC6, 0xAD, 0x67, 0xCD, 0x62,
++                            0x74}},  // Elevator CLSID.
++        .elevator_iid = {0xFA4B7F1C,
++                         0x0408,
++                         0x4D19,
++                         {0x94, 0x34, 0x64, 0xE0, 0xCC, 0xA3, 0xEA,
++                          0x9B}},  // IElevator IID and TypeLib
++        // {FA4B7F1C-0408-4D19-9434-64E0CCA3EA9B}.
+         .old_elevator_iids = {},
+         .tracing_service_clsid = {0x83f69367,
+                                   0x442d,
+--- a/chrome/installer/setup/installer_crash_reporter_client.cc
++++ b/chrome/installer/setup/installer_crash_reporter_client.cc
+@@ -105,7 +105,7 @@
+       L"SOFTWARE\\Policies\\Google\\Chrome";
+ #else
+   static const wchar_t kRegistryChromePolicyKey[] =
+-      L"SOFTWARE\\Policies\\Helium";
++      L"SOFTWARE\\Policies\\Rime";
+ #endif
+   static const wchar_t kMetricsReportingEnabled[] = L"MetricsReportingEnabled";
+ 
+--- a/components/policy/tools/generate_policy_source.py
++++ b/components/policy/tools/generate_policy_source.py
+@@ -27,7 +27,7 @@
+ 
+ CHROME_POLICY_KEY = 'SOFTWARE\\\\Policies\\\\Google\\\\Chrome'
+ CHROME_FOR_TESTING_POLICY_KEY = CHROME_POLICY_KEY + ' for Testing'
+-CHROMIUM_POLICY_KEY = 'SOFTWARE\\\\Policies\\\\Helium'
++CHROMIUM_POLICY_KEY = 'SOFTWARE\\\\Policies\\\\Rime'
+ PLATFORM_STRINGS = {
+   'chrome_frame': ['win'],
+   'chrome_os': ['chrome_os'],
+--- a/components/policy/tools/template_writers/writer_configuration.py
++++ b/components/policy/tools/template_writers/writer_configuration.py
+@@ -29,20 +29,20 @@
+   if '_chromium' in defines:
+     config = {
+       'build': 'chromium',
+-      'app_name': 'Helium' if sys.platform == 'win32' else 'Chromium',
++      'app_name': 'Rime' if sys.platform == 'win32' else 'Chromium',
+       'doc_url': 'https://chromeenterprise.google/policies/',
+       'frame_name': 'Chromium Frame',
+       'os_name': 'ChromiumOS',
+       'webview_name': 'Chromium WebView',
+       'win_config': {
+         'win': {
+-          'reg_mandatory_key_name': 'Software\\Policies\\Helium',
+-          'reg_recommended_key_name': 'Software\\Policies\\Helium\\Recommended',
++          'reg_mandatory_key_name': 'Software\\Policies\\Rime',
++          'reg_recommended_key_name': 'Software\\Policies\\Rime\\Recommended',
+           'mandatory_category_path': ['chromium'],
+           'recommended_category_path': ['chromium_recommended'],
+           'category_path_strings': {
+-            'chromium': 'Helium',
+-            'chromium_recommended': 'Helium - {doc_recommended}',
++            'chromium': 'Rime',
++            'chromium_recommended': 'Rime - {doc_recommended}',
+           },
+           'namespace': 'Chromium.Policies.Chromium',
+         },

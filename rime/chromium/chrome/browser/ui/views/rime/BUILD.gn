@@ -81,6 +81,8 @@ source_set("split_pane_header_view") {
     "split_pane_grip_view.h",
     "split_pane_header_view.cc",
     "split_pane_header_view.h",
+    "split_pane_menu.cc",
+    "split_pane_menu.h",
   ]
   public_deps = [
     "//base",
@@ -97,9 +99,13 @@ source_set("split_pane_header_view") {
     ":tab_row_icons",
     "//cc/paint",
     "//chrome/app:generated_resources",
+    "//chrome/browser/profiles:profile",
     "//chrome/browser/ui/color:color_headers",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/tabs:tab_model",
     "//chrome/browser/ui/tabs:tab_strip",
     "//components/favicon/content",
+    "//components/prefs",
     "//components/split_tabs",
     "//components/tabs:public",
     "//components/vector_icons",
@@ -291,5 +297,259 @@ source_set("saved_groups_shelf") {
     "//ui/gfx/geometry",
     "//ui/menus",
     "//ui/views",
+  ]
+}
+
+# rime::ShowToast. It reaches the browser view through BrowserElementsViews
+# rather than BrowserView's header, so the targets that show toasts (tabs,
+# location bar, browser commands) can depend on it without a cycle.
+source_set("rime_toast") {
+  sources = [
+    "rime_toast.cc",
+    "rime_toast.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//cc/paint",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui:browser_element_identifiers",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/views/interaction",
+    "//components/prefs",
+    "//skia",
+    "//ui/accessibility",
+    "//ui/base",
+    "//ui/base/metadata",
+    "//ui/color",
+    "//ui/compositor",
+    "//ui/events",
+    "//ui/gfx",
+    "//ui/gfx/animation",
+    "//ui/gfx/geometry",
+    "//ui/gfx/geometry:geometry_skia",
+    "//ui/views",
+  ]
+}
+
+# The download-started flight into the toolbar's downloads button. Built into
+# //chrome/browser/ui/views/download, which already depends on everything
+# here, so there's no cycle.
+source_set("download_flight_view") {
+  sources = [
+    "download_flight_view.cc",
+    "download_flight_view.h",
+  ]
+  deps = [
+    "//base",
+    "//cc/paint",
+    "//chrome/app/vector_icons",
+    "//chrome/browser:browser_process",
+    "//chrome/browser:icon_manager",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/actions:actions_headers",
+    "//chrome/browser/ui/color:color_headers",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/views/frame:browser_view_header",
+    "//chrome/browser/ui/views/toolbar",
+    "//components/download/public/common:public",
+    "//components/prefs",
+    "//content/public/browser",
+    "//skia",
+    "//ui/base",
+    "//ui/base/metadata",
+    "//ui/color",
+    "//ui/compositor",
+    "//ui/gfx",
+    "//ui/gfx/animation",
+    "//ui/gfx/geometry",
+    "//ui/gfx/geometry:geometry_skia",
+    "//ui/views",
+    "//url",
+  ]
+}
+
+# A pinned tile's Back to pinned and Move to a new tab icons.
+source_set("pinned_tile_icons") {
+  sources = [
+    "pinned_tile_icons.cc",
+    "pinned_tile_icons.h",
+  ]
+  deps = [
+    "//components/vector_icons",
+    "//ui/gfx",
+  ]
+}
+
+# Back to pinned over a pinned tab's favicon. Built into
+# //chrome/browser/ui/views/tabs/common:impl, whose TabView hosts it.
+source_set("pinned_return_button") {
+  sources = [
+    "pinned_return_button.cc",
+    "pinned_return_button.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/prefs",
+    "//components/tabs:public",
+    "//skia",
+    "//ui/base/metadata",
+    "//ui/gfx/animation",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+  deps = [
+    ":pinned_tile_icons",
+    ":rime_toast",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/tabs:tab_enums",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//content/public/browser",
+    "//ui/accessibility",
+    "//ui/aura",
+    "//ui/base",
+    "//ui/events",
+    "//ui/gfx",
+    "//url",
+  ]
+}
+
+# The sidebar's "+N tabs" pill and "Clear" link, added over the vertical tab
+# strip by //chrome/browser/ui/views/frame:vertical_tab_strip_region_view.
+source_set("sidebar_tidy") {
+  sources = [
+    "offscreen_tabs_pill.cc",
+    "offscreen_tabs_pill.h",
+    "sidebar_tidy.cc",
+    "sidebar_tidy.h",
+  ]
+  deps = [
+    ":frame_chip_colors",
+    ":tab_cleanup",
+    "//base",
+    "//cc/paint",
+    "//chrome/app/vector_icons",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui:tab_ui_helper",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/tabs:tab_strip_model_observer",
+    "//chrome/browser/ui/views/tabs/common",
+    "//chrome/browser/ui/views/tabs/common:impl",
+    "//components/prefs",
+    "//components/tab_groups",
+    "//components/tabs:public",
+    "//skia",
+    "//ui/accessibility",
+    "//ui/base",
+    "//ui/base/metadata",
+    "//ui/color",
+    "//ui/compositor",
+    "//ui/events",
+    "//ui/gfx",
+    "//ui/gfx/animation",
+    "//ui/gfx/geometry",
+    "//ui/views",
+  ]
+}
+
+# Clear (close the unpinned tabs, with Undo) and the opt-in cleanup of idle
+# tabs into a saved group. The cleanup is owned by BrowserView.
+source_set("tab_cleanup") {
+  sources = [
+    "tab_cleanup.cc",
+    "tab_cleanup.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/prefs",
+  ]
+  deps = [
+    ":rime_toast",
+    "//chrome/app/vector_icons",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/sessions",
+    "//chrome/browser/tab_group_sync:factories",
+    "//chrome/browser/ui:browser_live_tab_context",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/tabs:tab_enums",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/tabs/saved_tab_groups",
+    "//chrome/common",
+    "//components/saved_tab_groups/public",
+    "//components/sessions",
+    "//components/tab_groups",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//content/public/common",
+    "//ui/base",
+    "//url",
+  ]
+}
+
+source_set("tab_rename") {
+  sources = [
+    "tab_rename.cc",
+    "tab_rename.h",
+  ]
+  public_deps = [
+    "//base",
+    "//ui/views",
+  ]
+  deps = [
+    "//chrome/browser/ui/rime:tab_custom_title",
+    "//components/tabs:public",
+    "//content/public/browser",
+    "//skia",
+    "//ui/base",
+    "//ui/base/metadata",
+    "//ui/base/mojom:ui_base_types",
+    "//ui/color",
+    "//ui/events",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+  ]
+}
+
+source_set("tab_switcher") {
+  sources = [
+    "tab_switcher_view.cc",
+    "tab_switcher_view.h",
+  ]
+  public_deps = [
+    "//base",
+    "//chrome/browser/ui/tabs:tab_strip_model_observer",
+    "//chrome/browser/ui/thumbnails",
+    "//components/tabs:public",
+    "//ui/events",
+    "//ui/gfx",
+    "//ui/views",
+  ]
+  deps = [
+    "//cc/paint",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/rime:rime_prefs",
+    "//chrome/browser/ui/tabs",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/views/frame:browser_view_header",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//components/split_tabs",
+    "//content/public/browser",
+    "//skia",
+    "//ui/accessibility:ax_enums_mojo",
+    "//ui/aura",
+    "//ui/base",
+    "//ui/base/metadata",
+    "//ui/color",
+    "//ui/compositor",
+    "//ui/gfx/animation",
+    "//ui/gfx/geometry",
   ]
 }

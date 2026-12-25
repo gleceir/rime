@@ -131,6 +131,12 @@ export const PANES: Pane[] = [
             pref: 'download.prompt_for_download',
             label: 'promptForDownload',
           },
+          {
+            kind: 'toggle',
+            pref: 'rime.download_animation',
+            label: 'rimeWindowDownloadAnimation',
+            sub: 'rimeWindowDownloadAnimationDescription',
+          },
         ],
       },
       {
@@ -173,6 +179,12 @@ export const PANES: Pane[] = [
             label: 'nativeFrameMaterials',
             sub: 'nativeFrameMaterialsDescription',
             when: () => loadTimeData.getBoolean('rimeWindowTranslucentSupported'),
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.toasts_enabled',
+            label: 'rimeWindowToasts',
+            sub: 'rimeWindowToastsDescription',
           },
           {
             kind: 'link',
@@ -349,8 +361,74 @@ export const PANES: Pane[] = [
           },
           {
             kind: 'toggle',
+            pref: 'rime.tab_switcher_enabled',
+            label: 'rimeWindowTabSwitcher',
+            sub: 'rimeWindowTabSwitcherDescription',
+          },
+        ],
+      },
+      {
+        title: 'rimeWindowSidebarTabsHeader',
+        rows: [
+          {
+            kind: 'toggle',
+            pref: 'rime.offscreen_tabs_pill',
+            label: 'rimeWindowOffscreenTabsPill',
+            sub: 'rimeWindowOffscreenTabsPillDescription',
+            when: isVertical,
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.clear_tabs_button',
+            label: 'rimeWindowClearTabs',
+            sub: 'rimeWindowClearTabsDescription',
+            when: isVertical,
+          },
+        ],
+      },
+      {
+        title: 'rimeWindowTabCleanupHeader',
+        rows: [
+          {
+            kind: 'toggle',
+            pref: 'rime.tab_cleanup_enabled',
+            label: 'rimeWindowTabCleanup',
+            sub: 'rimeWindowTabCleanupDescription',
+          },
+          {
+            kind: 'select',
+            pref: 'rime.tab_cleanup_after',
+            label: 'rimeWindowTabCleanupAfter',
+            options: [
+              [0, 'rimeWindowTabCleanup12Hours'],
+              [1, 'rimeWindowTabCleanup1Day'],
+              [2, 'rimeWindowTabCleanup1Week'],
+            ],
+            indent: true,
+            when: pref => pref('rime.tab_cleanup_enabled') === true,
+          },
+        ],
+      },
+      {
+        title: 'rimeWindowSplitViewHeader',
+        rows: [
+          {
+            kind: 'toggle',
             pref: 'browser.split_view_drag_and_drop_enabled',
             label: 'allowSplitViewDragAndDrop',
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.split_confirm_close',
+            label: 'rimeWindowSplitConfirmClose',
+            sub: 'rimeWindowSplitConfirmCloseDescription',
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.split_drag_merge',
+            label: 'rimeWindowSplitDragMerge',
+            sub: 'rimeWindowSplitDragMergeDescription',
+            when: isVertical,
           },
         ],
       },
@@ -362,6 +440,12 @@ export const PANES: Pane[] = [
             pref: 'helium.browser.persistent_pins',
             label: 'keepPins',
             sub: 'keepPinsDescription',
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.pinned_return_button',
+            label: 'rimeWindowPinnedReturn',
+            sub: 'rimeWindowPinnedReturnDescription',
           },
         ],
       },
@@ -390,6 +474,12 @@ export const PANES: Pane[] = [
             kind: 'toggle',
             pref: 'browser.hovercard.memory_usage_enabled',
             label: 'showHoverCardMemoryUsage',
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.hover_card_actions',
+            label: 'rimeWindowHoverCardActions',
+            sub: 'rimeWindowHoverCardActionsDescription',
           },
         ],
       },

@@ -1,0 +1,322 @@
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -117,6 +117,8 @@
+     "//chrome/browser/ui/views/rime:frame_chip_colors",
+     "//chrome/browser/ui/views/rime:pinned_return_button",
+     "//chrome/browser:primitives",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/ui/rime:rime_prefs",
+     "//chrome/browser/dictation",
+     "//chrome/browser/glic",
+     "//chrome/browser/glic/browser_ui:glow",
+@@ -162,6 +164,7 @@
+     "//chrome/browser/ui/window_metadata",
+     "//components/contextual_tasks/public:feature_list",
+     "//components/performance_manager",
++    "//components/prefs",
+     "//components/tab_groups",
+     "//components/tabs:impl",
+     "//content/public/browser",
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -21,6 +21,10 @@
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/rime/rime_prefs.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/web_contents.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tab_contents/core_tab_helper.h"
+ #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+@@ -1160,17 +1164,35 @@
+   return collection_node_ && !IsDragging();
+ }
+ 
++// Rime: a hover card with buttons takes the pointer, so a pinned tile's card
++// opens beside the sidebar, as a tab's does, rather than over the tabs below.
++bool TabView::IsRimeTileCardBeside() const {
++  if (orientation_ != TabStripOrientation::kVertical || !pinned_ ||
++      collapsed_ || !parent()) {
++    return false;
++  }
++  const tabs::TabInterface* const tab = GetTabInterface();
++  content::WebContents* const contents = tab ? tab->GetContents() : nullptr;
++  return contents && Profile::FromBrowserContext(contents->GetBrowserContext())
++                         ->GetPrefs()
++                         ->GetBoolean(rime::prefs::kHoverCardActions);
++}
++
+ views::BubbleBorder::Arrow TabView::GetAnchorPosition() const {
+   if (orientation_ == TabStripOrientation::kHorizontal) {
+     return views::BubbleBorder::Arrow::TOP_LEFT;
+   }
+-  if (pinned_ && !collapsed_) {
++  if (pinned_ && !collapsed_ && !IsRimeTileCardBeside()) {
+     return views::BubbleBorder::Arrow::TOP_LEFT;
+   }
+   return views::BubbleBorder::Arrow::LEFT_TOP;
+ }
+ 
+ views::BubbleAnchor TabView::GetAnchor() {
++  // Rime: beside the whole grid of tiles, which spans the sidebar.
++  if (IsRimeTileCardBeside()) {
++    return views::BubbleAnchor(parent());
++  }
+   if (orientation_ == TabStripOrientation::kVertical && split_ && !collapsed_) {
+     return views::BubbleAnchor(parent());
+   }
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -119,6 +119,9 @@
+   bool pinned() const { return pinned_; }
+   const tabs::TabInterface* GetTabInterface() const;
+ 
++  // Rime: whether this pinned tile's hover card opens beside the sidebar.
++  bool IsRimeTileCardBeside() const;
++
+   GlowHoverController* GetHoverControllerForTesting() {
+     return hover_controller_.get();
+   }
+--- a/chrome/browser/ui/views/tabs/hovercard/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/hovercard/BUILD.gn
+@@ -63,6 +63,10 @@
+ 
+ source_set("impl") {
+   sources = [
++    "//chrome/browser/ui/views/rime/hover_card_extras_view.cc",
++    "//chrome/browser/ui/views/rime/hover_card_extras_view.h",
++    "//chrome/browser/ui/views/rime/hover_card_intent.cc",
++    "//chrome/browser/ui/views/rime/hover_card_intent.h",
+     "fade_footer_view.cc",
+     "hover_card_anchor_target.cc",
+     "tab_hover_card_bubble_view.cc",
+@@ -73,6 +77,13 @@
+     ":hovercard",
+     ":hovercard_helpers",
+     "//base",
++    "//cc/paint",
++    "//chrome/browser/bookmarks",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/ui/rime:rime_prefs",
++    "//chrome/browser/ui/views/rime:aside_icons",
++    "//components/bookmarks/browser",
++    "//ui/display",
+     "//chrome/app:generated_resources",
+     "//chrome/app/vector_icons",
+     "//chrome/browser:browser_process",
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
+@@ -11,6 +11,7 @@
+ #include <string_view>
+ 
+ #include "base/byte_size.h"
++#include "base/functional/bind.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/metrics/field_trial_params.h"
+ #include "build/build_config.h"
+@@ -24,6 +25,7 @@
+ #include "chrome/browser/ui/thumbnails/thumbnail_image.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
++#include "chrome/browser/ui/views/rime/hover_card_extras_view.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/fade_label_view.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+@@ -703,6 +705,15 @@
+ 
+   group_card_view_ = AddChildView(std::make_unique<GroupCardView>(this));
+ 
++  // Rime: a split's two halves and the card's buttons, and a card that stays
++  // inside the browser window.
++  rime_extras_ = AddChildView(std::make_unique<rime::HoverCardExtrasView>(
++      params.rime_find_tab, params.rime_dismiss, params.rime_actions,
++      params.show_image_preview));
++  set_available_screen_bounds_callback(base::BindRepeating(
++      &rime::GetHoverCardAvailableBounds,
++      base::Unretained(static_cast<views::BubbleDialogDelegate*>(this))));
++
+   // Create the widget from the view. Additional setup happens in
+   // `AddedToWidget()`.
+   views::BubbleDialogDelegateView::CreateBubble(this);
+@@ -712,8 +723,11 @@
+ 
+ void TabHoverCardBubbleView::UpdateCardContent(
+     const HoverCardAnchorTarget* anchor_target) {
++  // Rime: for a tab in a split, the extras show both halves instead.
++  const bool rime_split = rime_extras_->Update(anchor_target);
+   tab_card_view_->SetVisible(
+-      std::holds_alternative<TabCardData>(anchor_target->data()));
++      std::holds_alternative<TabCardData>(anchor_target->data()) &&
++      !rime_split);
+   group_card_view_->SetVisible(
+       std::holds_alternative<GroupCardData>(anchor_target->data()));
+ 
+@@ -801,7 +815,8 @@
+   set_adjust_if_offscreen(true);
+   GetBubbleFrameView()->SetPreferredArrowAdjustment(
+       views::BubbleFrameView::PreferredArrowAdjustment::kOffset);
+-  GetBubbleFrameView()->set_hit_test_transparent(true);
++  // Rime: a card with buttons takes clicks.
++  GetBubbleFrameView()->set_hit_test_transparent(!bubble_params_.rime_actions);
+ 
+   GetBubbleFrameView()->SetRoundedCorners(gfx::RoundedCornersF(corner_radius_));
+ 
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h
+@@ -11,6 +11,7 @@
+ #include <utility>
+ 
+ #include "base/callback_list.h"
++#include "base/functional/callback.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+@@ -29,6 +30,11 @@
+ 
+ namespace tabs {
+ enum class TabAlert;
++class TabInterface;
++}
++
++namespace rime {
++class HoverCardExtrasView;
+ }
+ 
+ class TabStyle;
+@@ -57,6 +63,13 @@
+     bool show_image_preview = true;
+     // Becomes false for ChromeOS system apps or when disabled in settings
+     bool show_memory_usage = true;
++    // Rime: whether the card has action buttons and takes clicks, how it
++    // finds the tab its target stands for, and how its buttons close it. See
++    // rime::HoverCardExtrasView.
++    bool rime_actions = false;
++    base::RepeatingCallback<tabs::TabInterface*(const HoverCardAnchorTarget*)>
++        rime_find_tab;
++    base::RepeatingClosure rime_dismiss;
+   };
+ 
+   explicit TabHoverCardBubbleView(HoverCardAnchorTarget* anchor_target,
+@@ -83,6 +96,10 @@
+   void SetCrashedImage();
+ 
+   void SetSliding(bool sliding) { sliding_ = sliding; }
++
++  // Rime: the split panel and action buttons below the card's contents.
++  rime::HoverCardExtrasView* rime_extras() { return rime_extras_; }
++  const rime::HoverCardExtrasView* rime_extras() const { return rime_extras_; }
+ 
+   // Accessors used by tests.
+   views::View* GetTabCardViewForTesting();
+@@ -126,6 +143,7 @@
+   bool sliding_ = false;
+   raw_ptr<TabCardView> tab_card_view_ = nullptr;
+   raw_ptr<GroupCardView> group_card_view_ = nullptr;
++  raw_ptr<rime::HoverCardExtrasView> rime_extras_ = nullptr;
+   const raw_ptr<const TabStyle> tab_style_;
+   const InitParams bubble_params_;
+   int corner_radius_ = ChromeLayoutProvider::Get()->GetCornerRadiusMetric(
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
+@@ -25,6 +25,8 @@
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/chrome_widget_sublevel.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
++#include "chrome/browser/ui/views/rime/hover_card_extras_view.h"
++#include "chrome/browser/ui/views/rime/hover_card_intent.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_thumbnail_observer.h"
+@@ -204,6 +206,11 @@
+   // ui::EventObserver:
+   void OnEvent(const ui::Event& event) override {
+     bool close_hover_card = true;
++    // Rime: clicks on the card's own buttons don't close it.
++    if (!event.IsKeyEvent() &&
++        rime::HoverCardIntent::IsPointerOverCard(controller_->hover_card_)) {
++      return;
++    }
+     if (event.IsKeyEvent()) {
+       bool is_tab_strip_focused = IsTabStripFocused();
+       // Hover card needs to be dismissed (and regenerated) if the keypress
+@@ -241,7 +248,8 @@
+     BrowserWindowInterface* browser_window_interface)
+     : tab_strip_(tab_strip),
+       browser_window_interface_(browser_window_interface),
+-      tab_resource_usage_collector_(TabResourceUsageCollector::Get()) {
++      tab_resource_usage_collector_(TabResourceUsageCollector::Get()),
++      rime_hover_intent_(std::make_unique<rime::HoverCardIntent>(this)) {
+   if (PrefService* pref_service = g_browser_process->local_state()) {
+     // Hovercard image previews are still not fully rolled out to all platforms
+     // so we default the pref to the state of the feature rollout.
+@@ -307,6 +315,15 @@
+   // Never display a hover card for an invalid tab.
+   if (anchor_target && !anchor_target->IsValidHoverCardTarget()) {
+     anchor_target = nullptr;
++  }
++
++  // Rime: let the pointer cross from the tab to its card, and rest on it.
++  if (rime_hover_intent_ &&
++      rime_hover_intent_->ShouldDefer(
++          update_type, target_tab_, anchor_target,
++          IsHoverCardShowingForTab(target_tab_) ? hover_card_.get()
++                                                : nullptr)) {
++    return;
+   }
+ 
+   // Update this ASAP so that if we try to fade-in and we have the wrong target
+@@ -442,6 +459,19 @@
+   params.show_domain = !IsBrowserForSystemWebApp(browser_window_interface_);
+   params.show_memory_usage = hover_card_memory_usage_enabled_;
+   params.show_image_preview = hover_card_image_previews_enabled_;
++  params.rime_actions =
++      rime::AreHoverCardActionsEnabled(browser_window_interface_);
++  params.rime_find_tab =
++      base::BindRepeating(&rime::FindTabForHoverCardTarget,
++                          base::Unretained(tab_strip_.get()),
++                          base::Unretained(browser_window_interface_.get()));
++  params.rime_dismiss = base::BindRepeating(
++      [](base::WeakPtr<TabHoverCardController> controller) {
++        if (controller) {
++          controller->UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
++        }
++      },
++      weak_ptr_factory_.GetWeakPtr());
+ 
+   hover_card_ = new TabHoverCardBubbleView(anchor_target, params);
+   hover_card_observation_.Observe(hover_card_.get());
+@@ -904,6 +934,9 @@
+ }
+ 
+ void TabHoverCardController::OnCardClosing() {
++  if (rime_hover_intent_) {
++    rime_hover_intent_->Reset();
++  }
+   tab_resource_usage_collector_observation_.Reset();
+   delayed_show_timer_.Stop();
+   hover_card_observation_.Reset();
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h
+@@ -32,6 +32,10 @@
+ class TabStripRegionView;
+ class BrowserWindowInterface;
+ 
++namespace rime {
++class HoverCardIntent;
++}
++
+ // Controls how hover cards are shown and hidden for tabs.
+ class TabHoverCardController : public views::ViewObserver,
+                                public TabResourceUsageCollector::Observer {
+@@ -231,6 +235,9 @@
+ 
+   int hide_hover_card_lock_count_ = 0;
+ 
++  // Rime: keeps the card open while the pointer heads for it or rests on it.
++  std::unique_ptr<rime::HoverCardIntent> rime_hover_intent_;
++
+   // Ensure that this timer is destroyed before anything else is cleaned up.
+   base::OneShotTimer delayed_show_timer_;
+   base::WeakPtrFactory<TabHoverCardController> weak_ptr_factory_{this};

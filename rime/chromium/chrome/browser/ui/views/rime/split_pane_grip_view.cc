@@ -5,6 +5,7 @@
 
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/views/rime/split_pane_drag.h"
+#include "chrome/browser/ui/views/rime/split_pane_menu.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/cursor/mojom/cursor_type.mojom-shared.h"
@@ -30,10 +31,26 @@ SplitPaneGripView::SplitPaneGripView() {
   // The page's header row and the tab's menu do what the grip does, for
   // keyboard and screen reader users.
   GetViewAccessibility().SetIsIgnored(true);
+  set_context_menu_controller(this);
   SetVisible(false);
 }
 
 SplitPaneGripView::~SplitPaneGripView() = default;
+
+void SplitPaneGripView::ShowContextMenuForViewImpl(
+    views::View* source,
+    const gfx::Point& point,
+    ui::mojom::MenuSourceType source_type) {
+  SplitPaneDrag* const drag = SplitPaneDrag::ForView(this);
+  if (!drag || drag->IsDragging() || !drag->GetActiveContents()) {
+    return;
+  }
+  if (!menu_) {
+    menu_ = std::make_unique<SplitPaneMenu>();
+  }
+  menu_->Show(this, drag->tab_strip_model(), drag->GetActiveContents(), point,
+              source_type);
+}
 
 gfx::Size SplitPaneGripView::CalculatePreferredSize(
     const views::SizeBounds& available_size) const {

@@ -1,0 +1,392 @@
+--- a/chrome/browser/sessions/BUILD.gn
++++ b/chrome/browser/sessions/BUILD.gn
+@@ -156,6 +156,7 @@
+       "//chrome/browser/ui:session_crashed_bubble",
+       "//chrome/browser/ui:ui_features",
+       "//chrome/browser/ui/browser_window:create_browser_window",
++      "//chrome/browser/ui/rime:tab_custom_title",
+       "//chrome/browser/ui/startup",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/tabs/saved_tab_groups",
+--- a/chrome/browser/sessions/session_service_base.cc
++++ b/chrome/browser/sessions/session_service_base.cc
+@@ -31,6 +31,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/rime/tab_custom_title.h"
+ #include "chrome/browser/ui/startup/startup_browser_creator.h"
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+@@ -684,6 +685,12 @@
+     }
+   }
+ 
++  // Rime: a tab's custom name, which any tab can have.
++  for (const auto& [key, value] : rime::GetTabCustomTitleExtraData(tab)) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddTabExtraDataCommand(session_id, key, value));
++  }
++
+   // Record the association between the sessionStorage namespace and the tab.
+   content::SessionStorageNamespaceHandle* session_storage_namespace =
+       tab->GetController().GetDefaultSessionStorageNamespace();
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -247,6 +247,7 @@
+       "//chrome/browser/sessions",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/performance_controls",
++      "//chrome/browser/ui/rime:tab_custom_title",
+       "//chrome/browser/ui/tabs:features",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/web_applications",
+@@ -500,6 +501,7 @@
+       "//chrome/browser/profiles:profile",
+       "//chrome/browser/sessions",
+       "//chrome/browser/ui/browser_window",
++      "//chrome/browser/ui/rime:tab_custom_title",
+       "//chrome/browser/ui/send_tab_to_self",
+       "//chrome/browser/ui/tabs:tab_enums",
+       "//chrome/browser/ui/tabs:tab_group",
+@@ -566,6 +568,7 @@
+       "//chrome/browser/sessions",
+       "//chrome/browser/tab_group_sync:factories",
+       "//chrome/browser/ui/browser_window",
++      "//chrome/browser/ui/rime:tab_custom_title",
+       "//chrome/browser/ui/tabs:tab_group",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/tabs/saved_tab_groups",
+--- a/chrome/browser/ui/browser_live_tab_context.cc
++++ b/chrome/browser/ui/browser_live_tab_context.cc
+@@ -32,6 +32,7 @@
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/rime/tab_custom_title.h"
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+@@ -215,6 +216,7 @@
+   }
+   extra_data.merge(helium_pins::HeliumPinsTabController::GetSessionExtraData(
+       tab->GetContents()));
++  extra_data.merge(rime::GetTabCustomTitleExtraData(tab->GetContents()));
+ 
+   return extra_data;
+ }
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/sessions/session_service_lookup.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/rime/tab_custom_title.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_activation_tracker.h"
+ #include "chrome/browser/ui/tab_ui_helper.h"
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+@@ -118,6 +119,7 @@
+       web_contents.get(), extra_data);
+   helium_pins::HeliumPinsTabController::StashRestoredState(web_contents.get(),
+                                                            extra_data);
++  rime::RestoreTabCustomTitle(web_contents.get(), extra_data);
+ 
+   std::vector<std::unique_ptr<NavigationEntry>> entries =
+       ContentSerializedNavigationBuilder::ToNavigationEntries(
+--- a/chrome/browser/ui/tab_ui_helper.cc
++++ b/chrome/browser/ui/tab_ui_helper.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/performance_controls/memory_saver_utils.h"
++#include "chrome/browser/ui/rime/tab_custom_title.h"
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -160,6 +161,12 @@
+ }
+ 
+ std::u16string TabUIHelper::GetTitle() const {
++  // Rime: a name the user gave the tab replaces its page title.
++  if (const std::u16string* custom_title =
++          rime::GetTabCustomTitle(web_contents())) {
++    return *custom_title;
++  }
++
+   if (pending_navigation_state_.has_value()) {
+     return pending_navigation_state_->title;
+   }
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -189,6 +189,7 @@
+       "//chrome/browser/ui:ui_features",
+       "//chrome/browser/ui/containers",
+       "//chrome/browser/ui/immersive:immersive_mode_controller",
++      "//chrome/browser/ui/rime:tab_custom_title",
+       "//chrome/browser/ui/send_tab_to_self",
+       "//chrome/browser/ui/web_applications",
+       "//chrome/browser/user_education",
+@@ -412,6 +413,7 @@
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/commerce",
+       "//chrome/browser/ui/helium:helium_layout_state_controller",
++      "//chrome/browser/ui/rime:tab_custom_title",
+       "//chrome/browser/ui/send_tab_to_self",
+       "//chrome/browser/ui/tabs/alert:tab_alert",
+       "//chrome/browser/ui/thumbnails",
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -31,6 +31,7 @@
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/containers/containers_open_menu.h"
+ #include "chrome/browser/ui/immersive/immersive_mode_controller.h"
++#include "chrome/browser/ui/rime/tab_custom_title.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_sub_menu_model.h"
+ #include "chrome/browser/ui/tabs/contextual_tasks_tab_sub_menu_model.h"
+ #include "chrome/browser/ui/tabs/existing_tab_group_sub_menu_model.h"
+@@ -354,6 +355,10 @@
+       return &vector_icons::kUndoIcon;
+     case TabStripModel::CommandUseCurrentUrlAsPinnedUrl:
+       return &views::kKeepIcon;
++    case TabStripModel::CommandRenameTab:
++      return &kEditIcon;
++    case TabStripModel::CommandResetTabName:
++      return &vector_icons::kUndoIcon;
+     case TabStripModel::CommandReload:
+       return &vector_icons::kRefreshIcon;
+     case TabStripModel::CommandDuplicate:
+@@ -638,6 +643,20 @@
+                         IDS_TAB_CXMENU_USE_CURRENT_URL_AS_PINNED_URL);
+   }
+ 
++  // Rime: naming acts on the tab that was right-clicked, so it's offered for
++  // one tab, or one half of a split.
++  if (std::ranges::all_of(tabs, [context_tab_ptr](tabs::TabHandle handle) {
++        tabs::TabInterface* tab = handle.Get();
++        return tab && (tab == context_tab_ptr ||
++                       (tab->GetSplit() &&
++                        tab->GetSplit() == context_tab_ptr->GetSplit()));
++      })) {
++    AddItem(TabStripModel::CommandRenameTab, u"Rename tab\u2026");
++    if (rime::HasTabCustomTitle(context_tab_ptr)) {
++      AddItem(TabStripModel::CommandResetTabName, u"Reset name");
++    }
++  }
++
+   AddSeparator(ui::NORMAL_SEPARATOR);
+   AddItemWithStringId(TabStripModel::CommandReload, IDS_TAB_CXMENU_RELOAD);
+ 
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -61,6 +61,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/rime/tab_custom_title.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_bubble.h"
+ #include "chrome/browser/ui/tab_ui_helper.h"
+ #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+@@ -245,6 +246,8 @@
+     case TabStripModel::CommandReturnToPinnedUrl:
+     case TabStripModel::CommandUseCurrentUrlAsPinnedUrl:
+     case TabStripModel::CommandOpenInContainer:
++    case TabStripModel::CommandRenameTab:
++    case TabStripModel::CommandResetTabName:
+       return true;
+   }
+ }
+@@ -3180,6 +3183,12 @@
+     case CommandToggleVertical:
+     case CommandOpenInContainer:
+       return true;
++
++    case CommandRenameTab:
++      return true;
++
++    case CommandResetTabName:
++      return rime::HasTabCustomTitle(context_tab_ptr);
+   }
+   SCOPED_CRASH_KEY_NUMBER("TabStripModel", "command_id", command_id);
+   NOTREACHED() << "Unsupported command: " << command_id;
+@@ -3440,6 +3449,15 @@
+ 
+     case CommandOpenInContainer:
+       // Its submenu's items open the tabs.
++      break;
++
++    case CommandRenameTab:
++      // The tab's view opens its name field.
++      rime::RequestTabRename(context_tab_ptr);
++      break;
++
++    case CommandResetTabName:
++      rime::SetTabCustomTitle(context_tab_ptr, std::u16string());
+       break;
+ 
+     case CommandToggleTabMuted: {
+--- a/chrome/browser/ui/views/tabs/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/BUILD.gn
+@@ -296,6 +296,7 @@
+   deps = [
+     "//chrome/browser/ui/views/rime:aside_metrics",
+     "//chrome/browser/ui/views/rime:pinned_return_button",
++    "//chrome/browser/ui/views/rime:tab_rename",
+     ":base",
+     ":container_tab_accent",
+     ":tab",
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -116,6 +116,7 @@
+     "//chrome/browser/ui/views/helium:native_frame_materials",
+     "//chrome/browser/ui/views/rime:frame_chip_colors",
+     "//chrome/browser/ui/views/rime:pinned_return_button",
++    "//chrome/browser/ui/views/rime:tab_rename",
+     "//chrome/browser:primitives",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui/rime:rime_prefs",
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -42,6 +42,7 @@
+ #include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/rime/pinned_return_button.h"
++#include "chrome/browser/ui/views/rime/tab_rename.h"
+ #include "chrome/browser/ui/views/tabs/common/split_tab_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_z_order_manager.h"
+@@ -401,6 +402,15 @@
+   SetNotifyEnterExitOnChild(true);
+   set_context_menu_controller(this);
+ 
++  // Rime: double-click the title, or press F2, to rename the tab.
++  rename_helper_ = std::make_unique<rime::TabRenameHelper>(
++      this, title_,
++      base::BindRepeating(
++          [](TabView* view) {
++            return const_cast<tabs::TabInterface*>(view->GetTabInterface());
++          },
++          base::Unretained(this)));
++
+   // Add accessibility and focus ring
+   SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
+   views::FocusRing::Install(this);
+@@ -641,6 +651,10 @@
+ 
+ bool TabView::OnKeyPressed(const ui::KeyEvent& event) {
+   CHECK(collection_node_);
++
++  if (rename_helper_->HandleKeyPressed(event)) {
++    return true;
++  }
+ 
+ #if BUILDFLAG(IS_MAC)
+   if (event.key_code() == ui::VKEY_RETURN && event.IsControlDown()) {
+@@ -718,6 +732,11 @@
+ 
+ bool TabView::OnMousePressed(const ui::MouseEvent& event) {
+   CHECK(collection_node_);
++
++  if (rename_helper_->HandleMousePressed(event)) {
++    UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
++    return true;
++  }
+ 
+   auto* controller = collection_node_->GetController();
+   shift_pressed_on_mouse_down_ = event.IsShiftDown();
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -50,6 +50,7 @@
+ 
+ namespace rime {
+ class PinnedReturnButton;
++class TabRenameHelper;
+ }  // namespace rime
+ 
+ // The view class for the tab. It is responsible for painting the
+@@ -283,6 +284,9 @@
+   base::ScopedObservation<views::View, views::ViewObserver>
+       close_button_observation_{this};
+ 
++  // Rime: renames the tab from its title.
++  std::unique_ptr<rime::TabRenameHelper> rename_helper_;
++
+   base::WeakPtrFactory<TabView> weak_ptr_factory_{this};
+ };
+ 
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -49,6 +49,7 @@
+ #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/pinned_return_button.h"
++#include "chrome/browser/ui/views/rime/tab_rename.h"
+ #include "chrome/browser/ui/views/tabs/tab/alert_indicator_button.h"
+ #include "chrome/browser/ui/views/tabs/tab/glow_hover_controller.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_accessibility.h"
+@@ -435,6 +436,12 @@
+ 
+   title_animation_.SetDuration(base::Milliseconds(100));
+ 
++  // Rime: double-click the title, or press F2, to rename the tab.
++  rename_helper_ = std::make_unique<rime::TabRenameHelper>(
++      this, title_.get(),
++      base::BindRepeating([](Tab* tab) { return tab->tab_handle().Get(); },
++                          base::Unretained(this)));
++
+   // Enable keyboard focus.
+   SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
+   views::FocusRing::Install(this);
+@@ -680,6 +687,10 @@
+ }
+ 
+ bool Tab::OnKeyPressed(const ui::KeyEvent& event) {
++  if (rename_helper_->HandleKeyPressed(event)) {
++    return true;
++  }
++
+ #if BUILDFLAG(IS_MAC)
+   if (event.key_code() == ui::VKEY_RETURN && event.IsControlDown()) {
+     ShowContextMenu(GetKeyboardContextMenuLocation(),
+@@ -762,6 +773,10 @@
+   shift_pressed_on_mouse_down_ = event.IsShiftDown();
+   controller_->UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
+   controller_->OnMouseEventInTab(this, event);
++
++  if (rename_helper_->HandleMousePressed(event)) {
++    return true;
++  }
+ 
+   // Allow a right click from touch to drag, which corresponds to a long click.
+   if (event.IsOnlyLeftMouseButton() ||
+--- a/chrome/browser/ui/views/tabs/tab.h
++++ b/chrome/browser/ui/views/tabs/tab.h
+@@ -58,6 +58,7 @@
+ 
+ namespace rime {
+ class PinnedReturnButton;
++class TabRenameHelper;
+ }  // namespace rime
+ 
+ namespace glic {
+@@ -393,6 +394,9 @@
+ 
+   base::CallbackListSubscription tab_data_change_subscription_;
+ 
++  // Rime: renames the tab from its title.
++  std::unique_ptr<rime::TabRenameHelper> rename_helper_;
++
+   base::WeakPtrFactory<Tab> weak_ptr_factory_{this};
+ };
+ 
+--- a/components/tabs/public/tab_context_menu_command.h
++++ b/components/tabs/public/tab_context_menu_command.h
+@@ -48,6 +48,9 @@
+   CommandReturnToPinnedUrl,
+   CommandUseCurrentUrlAsPinnedUrl,
+   CommandOpenInContainer,
++  // Rime: name the tab, or go back to its page title.
++  CommandRenameTab,
++  CommandResetTabName,
+ };
+ // LINT.ThenChange(//tools/metrics/histograms/metadata/tab/histograms.xml:TabContextMenuCommand)
+ 

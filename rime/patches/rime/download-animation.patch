@@ -1,0 +1,64 @@
+--- a/chrome/browser/ui/views/download/BUILD.gn
++++ b/chrome/browser/ui/views/download/BUILD.gn
+@@ -95,6 +95,7 @@
+       "//chrome/browser/ui/immersive:immersive_mode_controller",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/views/controls",
++      "//chrome/browser/ui/views/rime:download_flight_view",
+       "//chrome/browser/ui/views/toolbar",
+       "//components/autofill/content/browser",
+       "//components/constrained_window",
+--- a/chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.cc
++++ b/chrome/browser/ui/views/download/bubble/download_toolbar_ui_controller.cc
+@@ -36,6 +36,7 @@
+ #include "chrome/browser/ui/views/download/bubble/download_bubble_contents_view.h"
+ #include "chrome/browser/ui/views/download/bubble/download_bubble_started_animation_views.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/rime/download_flight_view.h"
+ #include "chrome/browser/ui/views/toolbar/download_button.h"
+ #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+@@ -510,6 +511,11 @@
+   content::WebContents* const web_contents = tab ? tab->GetContents() : nullptr;
+   if (!web_contents ||
+       !platform_util::IsVisible(web_contents->GetNativeView())) {
++    return;
++  }
++  // Rime: a card flies into the button and the button bounces, when
++  // rime.download_animation is on.
++  if (rime::MaybeShowDownloadFlight(browser_view_)) {
+     return;
+   }
+   // Animation cleans itself up after it's done.
+--- a/chrome/browser/ui/views/toolbar/download_button_views.cc
++++ b/chrome/browser/ui/views/toolbar/download_button_views.cc
+@@ -36,6 +36,7 @@
+ #include "ui/gfx/animation/slide_animation.h"
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+ #include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/gfx/image/image_skia.h"
+@@ -370,16 +371,17 @@
+   CHECK(action_item);
+   const bool is_disabled = status == ActionItemProgressRingStatus::kDormant ||
+                            !action_item->GetEnabled();
+-  const bool is_active =
+-      action_item->GetProperty(kActionItemUnderlineIndicatorKey);
+   const SkColor disabled_color = GetColor(kColorToolbarButtonIconInactive);
+   const SkColor background_color =
+       is_disabled ? disabled_color
+                   : GetColor(kColorDownloadToolbarButtonRingBackground);
++  // Rime: the ring fills in Rime's teal, whether or not the button is active,
++  // the lighter teal where the toolbar's icons are light.
+   const SkColor progress_color =
+       is_disabled ? disabled_color
+-                  : GetColor(is_active ? kColorDownloadToolbarButtonActive
+-                                       : kColorDownloadToolbarButtonInactive);
++      : !color_utils::IsDark(GetColor(kColorToolbarButtonIcon))
++          ? SkColorSetRGB(0x5C, 0xB8, 0xD6)
++          : SkColorSetRGB(0x2A, 0x84, 0xA4);
+   progress_ring.UpdateColors(background_color, progress_color);
+ 
+   switch (status) {

@@ -56,7 +56,9 @@ bool IsPeekEnabled(Profile* profile);
 // clicked with the Peek trigger (Alt, Ctrl or Shift, as set in settings) from
 // the active tab of `browser` in Peek, and returns whether it did. An
 // alt-clicked link that doesn't open in Peek is downloaded, as it is in
-// Chromium, and this returns true for it too. Other links, links from the
+// Chromium, and this returns true for it too. A link clicked with Shift and
+// the trigger (Ctrl+Shift when the trigger is Ctrl or Shift) opens in a split
+// with the tab instead, and this returns true. Other links, links from the
 // context menu and popups are left to the caller.
 bool MaybeOpenLinkInPeek(BrowserWindowInterface* browser,
                          content::WebContents* source,
