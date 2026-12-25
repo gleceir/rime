@@ -1,0 +1,53 @@
+--- a/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.cc
+@@ -28,6 +28,7 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/themed_background.h"
++#include "chrome/browser/ui/views/helium/native_frame_materials.h"
+ #include "chrome/browser/ui/views/rime/aside_metrics.h"
+ #include "chrome/browser/ui/views/rime/tab_row_icons.h"
+ #include "chrome/browser/ui/views/rime/sidebar_header_view.h"
+@@ -202,6 +203,22 @@
+   return view && view->GetVisible() ? view : nullptr;
+ }
+ 
++// Rime: how far past the visible tabs the new tab button has to start. The
++// pinned tabs' tray (TabContainer::PaintChildren()) reaches the last pinned
++// tab's edge, 4 DIPs further than an unpinned tab's pill, so when no unpinned
++// tab follows it the button moves over by that much and doesn't touch it.
++int GetPinnedTrayNewTabButtonOffset(const views::View* region,
++                                    BrowserWindowInterface* browser) {
++  constexpr int kPinnedTrayOverhang = 4;
++  const TabStripModel* const model =
++      browser ? browser->GetTabStripModel() : nullptr;
++  return model && model->count() > 0 &&
++                 model->IsTabPinned(model->count() - 1) &&
++                 helium::ShouldUseNativeFrameMaterials(region)
++             ? kPinnedTrayOverhang
++             : 0;
++}
++
+ // Updates the border of `view` if the insets need to be updated.
+ void UpdateBorderInsetsIfNeeded(views::View* view,
+                                 const gfx::Insets& new_border_insets) {
+@@ -458,7 +475,8 @@
+     int x = tab_strip_->bounds().right() -
+             TabStyle::Get()->GetBottomExtensionWidth() +
+             GetLayoutConstant(LayoutConstant::kTabStripPadding) +
+-            GetLayoutConstant(LayoutConstant::kNewTabButtonLeadingMargin);
++            GetLayoutConstant(LayoutConstant::kNewTabButtonLeadingMargin) +
++            GetPinnedTrayNewTabButtonOffset(this, browser_view_->browser());
+ 
+     gfx::Point button_new_position = gfx::Point(x, GetInsets().top());
+     gfx::Rect button_new_bounds = gfx::Rect(button_new_position, button_size);
+@@ -745,7 +763,8 @@
+ 
+     tab_strip_right_margin =
+         button_to_paint_to_layer->GetPreferredSize().width() +
+-        GetLayoutConstant(LayoutConstant::kTabStripPadding);
++        GetLayoutConstant(LayoutConstant::kTabStripPadding) +
++        GetPinnedTrayNewTabButtonOffset(this, browser_view_->browser());
+   }
+ 
+   // If the tab search button is before the tab strip, it also overlaps the
