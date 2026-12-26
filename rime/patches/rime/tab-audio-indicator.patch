@@ -1,0 +1,14 @@
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -642,7 +642,10 @@
+   if (show_title) {
+     int title_left = start;
+     if (showing_alert_indicator_) {
+-      title_left = alert_indicator_right + kIndicatorPadding;
++      // Rime: as far from the alert icon as from a favicon. The icon's glyph
++      // reaches its 16 DIP box's edge, so Chrome's 2 DIP gap crowds the title.
++      title_left = alert_indicator_right +
++                   GetLayoutConstant(LayoutConstant::kTabPreTitlePadding);
+     } else if (showing_icon_) {
+       // When computing the spacing from the favicon, don't count the actual
+       // icon view width (which will include extra room for the alert
