@@ -1,0 +1,201 @@
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -455,6 +455,10 @@
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[rime::prefs::kDownloadAnimation] =
+       settings_api::PrefType::kBoolean;
++  (*s_allowlist)[rime::prefs::kTidyTabTitles] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)[rime::prefs::kKeepAppSitesAwake] =
++      settings_api::PrefType::kBoolean;
+ 
+   // On startup.
+   (*s_allowlist)[::prefs::kRestoreOnStartup] = settings_api::PrefType::kNumber;
+--- a/chrome/browser/performance_manager/BUILD.gn
++++ b/chrome/browser/performance_manager/BUILD.gn
+@@ -160,6 +160,7 @@
+   public_deps = [ ":performance_manager" ]
+ 
+   deps = [
++    "//chrome/browser/ui/rime:rime_prefs",
+     "//chrome/browser:browser_process",
+     "//chrome/browser/devtools",
+     "//chrome/browser/glic",
+--- a/chrome/browser/performance_manager/user_tuning/profile_discard_opt_out_list_helper.cc
++++ b/chrome/browser/performance_manager/user_tuning/profile_discard_opt_out_list_helper.cc
+@@ -11,6 +11,7 @@
+ #include "base/values.h"
+ #include "chrome/browser/performance_manager/policies/discard_eligibility_policy.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/rime/rime_prefs.h"
+ #include "components/performance_manager/public/features.h"
+ #include "components/performance_manager/public/performance_manager.h"
+ #include "components/performance_manager/public/user_tuning/prefs.h"
+@@ -22,6 +23,20 @@
+ namespace performance_manager::user_tuning {
+ namespace {
+ 
++// Rime: app-like sites that are never frozen or discarded while
++// rime.keep_app_sites_awake is on, so their notifications, calls and music
++// keep going in the background, as in Dia. URL blocklist filters: each covers
++// the host and its subdomains.
++constexpr const char* kRimeAppSitePatterns[] = {
++    "mail.google.com",      "calendar.google.com", "chat.google.com",
++    "meet.google.com",      "messages.google.com", "music.youtube.com",
++    "outlook.live.com",     "outlook.office.com",  "outlook.office365.com",
++    "teams.microsoft.com",  "teams.live.com",      "app.slack.com",
++    "discord.com",          "web.whatsapp.com",    "web.telegram.org",
++    "messenger.com",        "open.spotify.com",    "app.element.io",
++    "app.fastmail.com",     "mail.proton.me",      "calendar.proton.me",
++};
++
+ class ProfileDiscardOptOutListHelperDelegateImpl
+     : public ProfileDiscardOptOutListHelper::Delegate {
+  public:
+@@ -62,6 +77,13 @@
+       base::BindRepeating(&ProfileDiscardOptOutListHelper::
+                               ProfileDiscardOptOutTracker::OnOptOutListChanged,
+                           base::Unretained(this)));
++  if (pref_service->FindPreference(rime::prefs::kKeepAppSitesAwake)) {
++    pref_change_registrar_.Add(
++        rime::prefs::kKeepAppSitesAwake,
++        base::BindRepeating(&ProfileDiscardOptOutListHelper::
++                                ProfileDiscardOptOutTracker::OnOptOutListChanged,
++                            base::Unretained(this)));
++  }
+   // Trigger a first update so the list reflects the initial pref value.
+   OnOptOutListChanged();
+ }
+@@ -95,6 +117,13 @@
+       managed_value_list, std::back_inserter(patterns),
+       [](const auto& managed_value) { return managed_value.GetString(); });
+ 
++  PrefService* const prefs = pref_change_registrar_.prefs();
++  if (prefs->FindPreference(rime::prefs::kKeepAppSitesAwake) &&
++      prefs->GetBoolean(rime::prefs::kKeepAppSitesAwake)) {
++    patterns.insert(patterns.end(), std::begin(kRimeAppSitePatterns),
++                    std::end(kRimeAppSitePatterns));
++  }
++
+   delegate_->SetPatterns(browser_context_id_, patterns);
+ }
+ 
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -247,7 +247,9 @@
+       "//chrome/browser/sessions",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/performance_controls",
++      "//chrome/browser/ui/rime:rime_prefs",
+       "//chrome/browser/ui/rime:tab_custom_title",
++      "//chrome/browser/ui/rime:tab_title_tidy",
+       "//chrome/browser/ui/tabs:features",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/web_applications",
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -190,6 +190,8 @@
+   registry->RegisterBooleanPref(rime::prefs::kSplitConfirmClose, true);
+   registry->RegisterBooleanPref(rime::prefs::kSplitDragMerge, true);
+   registry->RegisterBooleanPref(rime::prefs::kDownloadAnimation, true);
++  registry->RegisterBooleanPref(rime::prefs::kTidyTabTitles, true);
++  registry->RegisterBooleanPref(rime::prefs::kKeepAppSitesAwake, true);
+ 
+   registry->RegisterBooleanPref(prefs::kHomePageIsNewTabPage, true,
+                                 pref_registration_flags);
+--- a/chrome/browser/ui/tab_ui_helper.cc
++++ b/chrome/browser/ui/tab_ui_helper.cc
+@@ -26,7 +26,9 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/performance_controls/memory_saver_utils.h"
++#include "chrome/browser/ui/rime/rime_prefs.h"
+ #include "chrome/browser/ui/rime/tab_custom_title.h"
++#include "chrome/browser/ui/rime/tab_title_tidy.h"
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -173,6 +175,15 @@
+ 
+   const std::u16string& contents_title = web_contents()->GetTitle();
+   if (!contents_title.empty()) {
++    // Rime: without unread counters and the site's own name, unless turned
++    // off in the settings window.
++    const Profile* const profile =
++        Profile::FromBrowserContext(web_contents()->GetBrowserContext());
++    if (profile &&
++        profile->GetPrefs()->GetBoolean(rime::prefs::kTidyTabTitles)) {
++      return rime::TidyTabTitle(contents_title,
++                                web_contents()->GetLastCommittedURL());
++    }
+     return contents_title;
+   }
+ 
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -816,6 +816,7 @@
+     ":web_contents_close_handler",
+     "//base",
+     "//chrome/browser/ui/views/rime:page_color",
++    "//chrome/browser/ui/views/rime:rime_toast",
+     "//chrome/browser/ui/views/rime:sidebar_header_view",
+     "//chrome/browser/ui/views/rime:split_view_style",
+     "//chrome/browser/ui/views/rime:tab_cleanup",
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -22,6 +22,7 @@
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/i18n/number_formatting.h"
+ #include "base/i18n/rtl.h"
+ #include "base/location.h"
+ #include "base/memory/raw_ptr.h"
+@@ -39,6 +40,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
++#include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/actor/ui/actor_overlay_web_view.h"
+ #include "chrome/browser/app_mode/app_mode_utils.h"
+ #include "chrome/browser/browser_features.h"
+@@ -217,6 +219,7 @@
+ #include "chrome/browser/ui/views/rime/floating_url_bar_controller.h"
+ #include "chrome/browser/ui/views/rime/page_color_controller.h"
+ #include "chrome/browser/ui/views/rime/peek_controller.h"
++#include "chrome/browser/ui/views/rime/rime_toast.h"
+ #include "chrome/browser/ui/views/rime/tab_cleanup.h"
+ #include "chrome/browser/ui/views/rime/tab_switcher_view.h"
+ #include "chrome/browser/ui/rime/little_rime.h"
+@@ -309,6 +312,7 @@
+ #include "components/user_education/views/help_bubble_view.h"
+ #include "components/version_info/channel.h"
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
++#include "components/zoom/zoom_controller.h"
+ #include "content/public/browser/browser_accessibility_state.h"
+ #include "content/public/browser/desktop_capture_pip_utils.h"
+ #include "content/public/browser/download_manager.h"
+@@ -2394,6 +2398,23 @@
+   bool app_menu_showing = app_menu_control && app_menu_control->IsMenuShowing();
+   toolbar_button_provider()->ZoomChangedForActiveTab(can_show_bubble &&
+                                                      !app_menu_showing);
++
++  // Rime: a toast with the new zoom level, whose digits roll as it changes
++  // again, as in Dia. The app menu shows the level itself while it's open.
++  zoom::ZoomController* const zoom_controller =
++      GetActiveWebContents()
++          ? zoom::ZoomController::FromWebContents(GetActiveWebContents())
++          : nullptr;
++  if (can_show_bubble && !app_menu_showing && zoom_controller) {
++    rime::ToastSpec toast;
++    toast.odometer = true;
++    toast.icon = zoom_controller->GetZoomRelativeToDefault() ==
++                         zoom::ZoomController::ZOOM_BELOW_DEFAULT_ZOOM
++                     ? &kZoomOutIcon
++                     : &kZoomInIcon;
++    toast.text = base::FormatPercent(zoom_controller->GetZoomPercent());
++    rime::ShowToast(browser(), std::move(toast));
++  }
+ }
+ 
+ gfx::Rect BrowserView::GetRestoredBounds() const {

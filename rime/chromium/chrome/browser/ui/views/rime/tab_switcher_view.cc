@@ -24,6 +24,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
 #include "chrome/browser/ui/thumbnails/thumbnail_tab_helper.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/split_tabs/split_tab_id.h"
@@ -73,7 +74,7 @@ namespace {
 constexpr base::TimeDelta kShowDelay = base::Milliseconds(150);
 constexpr base::TimeDelta kCtrlPollInterval = base::Milliseconds(100);
 // Dia's popover fade (section 7 of the Dia research).
-constexpr base::TimeDelta kFadeInDuration = base::Milliseconds(140);
+constexpr base::TimeDelta kFadeInDuration = kMotionFadeIn;
 
 // At most three rows of four: the twelve most recent tabs. In tab strip order,
 // the seven after the current tab and the four before it.
@@ -82,7 +83,7 @@ constexpr size_t kEntriesBefore = 4;
 constexpr int kMaxColumns = 4;
 
 // The panel: Dia's radius 24 and 16 DIP of padding (RecentTabs.xaml).
-constexpr int kPanelRadius = 24;
+constexpr int kPanelRadius = kRadiusPanel;
 constexpr int kPanelPadding = 16;
 constexpr float kPanelBlurSigma = 30.0f;
 // Space kept between the panel and the edges of the page.
@@ -91,7 +92,7 @@ constexpr int kPanelMargin = 24;
 // A card, with room around it for the selection ring.
 constexpr int kCardWidth = 200;
 constexpr int kCardHeight = 140;
-constexpr int kCardRadius = 8;
+constexpr int kCardRadius = kRadiusCard;
 constexpr int kRingWidth = 2;
 constexpr int kRingGap = 2;
 constexpr int kRingRoom = kRingWidth + kRingGap;
@@ -109,7 +110,7 @@ constexpr int kTitleRowInset = 8;
 constexpr int kFaviconSize = 16;
 constexpr int kFaviconTitleSpacing = 6;
 constexpr int kSnapshotInset = 6;
-constexpr int kSnapshotRadius = 4;
+constexpr int kSnapshotRadius = kRadiusRow;
 constexpr int kSplitGap = 4;
 constexpr int kPlaceholderIconSize = 24;
 
@@ -126,22 +127,15 @@ gfx::Size GetSnapshotSize(size_t halves) {
 // The floating address bar's acrylic and shadow (floating_url_bar_controller
 // .cc), so the panel sits with Rime's other floating surfaces.
 SkColor GetPanelFill(bool dark) {
-  return dark ? SkColorSetARGB(0xCC, 0x17, 0x17, 0x17)
-              : SkColorSetARGB(0xCC, 0xF3, 0xF3, 0xF3);
+  return GetFloatingFill(dark);
 }
 
 SkColor GetPanelOutline(bool dark) {
-  return dark ? SkColorSetA(SK_ColorWHITE, 0x14)
-              : SkColorSetA(SK_ColorBLACK, 0x12);
+  return GetFloatingOutline(dark);
 }
 
 gfx::ShadowValues GetPanelShadows() {
-  return {
-      gfx::ShadowValue(gfx::Vector2d(0, 12), 48,
-                       SkColorSetA(SK_ColorBLACK, 0x80)),
-      gfx::ShadowValue(gfx::Vector2d(0, 2), 8,
-                       SkColorSetA(SK_ColorBLACK, 0x4D)),
-  };
+  return GetShadows(Elevation::kFloating);
 }
 
 // Washes of the text color on the acrylic, as the floating bar's rows are.
@@ -546,7 +540,7 @@ class TabSwitcherView : public views::View {
   }
 
   void FadeIn() {
-    if (!gfx::Animation::ShouldRenderRichAnimation()) {
+    if (!Animates()) {
       return;
     }
     layer()->SetOpacity(0.0f);

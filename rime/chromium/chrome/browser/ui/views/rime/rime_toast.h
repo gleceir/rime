@@ -33,10 +33,16 @@ struct ToastSpec {
   // toast. Toasts with an action show even when rime.toasts_enabled is off.
   std::u16string action_label;
   base::OnceClosure action;
+  // For a number that changes in steps, such as the zoom level: when an
+  // odometer toast is showing, a new one updates it in place, and the
+  // number's digits roll to their new values, as in Dia's zoom toast. Text
+  // before and after the number stays put. No action button.
+  bool odometer = false;
 };
 
-// Shows `spec` in `browser`'s window, replacing any toast already showing.
-// Does nothing for toasts without an action when rime.toasts_enabled is off.
+// Shows `spec` in `browser`'s window, replacing any toast already showing,
+// or updating it when both are odometer toasts. Does nothing for toasts
+// without an action when rime.toasts_enabled is off.
 void ShowToast(BrowserWindowInterface* browser, ToastSpec spec);
 
 }  // namespace rime

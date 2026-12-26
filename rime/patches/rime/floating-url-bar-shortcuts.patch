@@ -1,0 +1,25 @@
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -770,6 +770,8 @@
+     "../helium/zen_mode_controller.cc",
+     "../rime/floating_url_bar_controller.cc",
+     "../rime/floating_url_bar_controller.h",
++    "../rime/floating_url_bar_shortcuts.cc",
++    "../rime/floating_url_bar_shortcuts.h",
+     "../rime/page_color_controller.cc",
+     "../rime/page_color_controller.h",
+     "../rime/page_panel_border_view.cc",
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -257,6 +257,11 @@
+   // rime::kFloatNewTabsInHorizontalLayoutPref
+   (*s_allowlist)["rime.urlbar.float_new_tabs_horizontal"] =
+       settings_api::PrefType::kBoolean;
++  // rime::kFloatingBarShortcutsPref
++  (*s_allowlist)["rime.urlbar.shortcuts"] = settings_api::PrefType::kBoolean;
++  // rime::kFloatingBarShortcutsMostVisitedPref
++  (*s_allowlist)["rime.urlbar.shortcuts_most_visited"] =
++      settings_api::PrefType::kBoolean;
+   // Rime: Mode in the settings window, a ThemeService::BrowserColorScheme.
+   (*s_allowlist)[::prefs::kBrowserColorScheme] =
+       settings_api::PrefType::kNumber;

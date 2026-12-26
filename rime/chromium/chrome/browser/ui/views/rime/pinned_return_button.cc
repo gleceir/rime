@@ -25,6 +25,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
 #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
 #include "chrome/browser/ui/views/rime/pinned_tile_icons.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "chrome/browser/ui/views/rime/rime_toast.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/site_instance.h"
@@ -57,7 +58,7 @@ constexpr int kIconSize = 16;
 constexpr int kHitOutset = 2;
 
 // How long the favicon takes to fade into the arrow, as in Dia.
-constexpr base::TimeDelta kFadeDuration = base::Milliseconds(120);
+constexpr base::TimeDelta kFadeDuration = kMotionQuick;
 
 // How opaque the arrow is while it's pressed.
 constexpr float kPressedOpacity = 0.6f;

@@ -138,6 +138,17 @@ source_set("settings_window") {
   ]
 }
 
+source_set("tab_title_tidy") {
+  sources = [
+    "tab_title_tidy.cc",
+    "tab_title_tidy.h",
+  ]
+  deps = [
+    "//base",
+    "//url",
+  ]
+}
+
 source_set("tab_custom_title") {
   sources = [
     "tab_custom_title.cc",

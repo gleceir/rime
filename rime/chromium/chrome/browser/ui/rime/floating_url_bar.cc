@@ -17,6 +17,9 @@ void RegisterFloatingUrlBarPrefs(PrefRegistrySimple* registry) {
   registry->RegisterIntegerPref(
       kUrlBarFloatModePref, std::to_underlying(UrlBarFloatMode::kWhenTyping));
   registry->RegisterBooleanPref(kFloatNewTabsInHorizontalLayoutPref, false);
+  registry->RegisterBooleanPref(kFloatingBarShortcutsPref, true);
+  registry->RegisterListPref(kFloatingBarShortcutSitesPref);
+  registry->RegisterBooleanPref(kFloatingBarShortcutsMostVisitedPref, true);
 }
 
 UrlBarFloatMode GetUrlBarFloatMode(const PrefService* prefs) {

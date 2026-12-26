@@ -1,0 +1,163 @@
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_bubble_view.cc
+@@ -382,9 +382,21 @@
+     CHECK(bubble_view_);
+     SetProperty(views::kElementIdentifierKey, kTabCardElementId);
+ 
+-    title_label_ = AddChildView(std::make_unique<FadeLabelView>(
++    // Rime: with action buttons, the title shares a row with them, at the
++    // card's top right (see rime::HoverCardExtrasView). Cards show no page
++    // preview.
++    views::View* title_parent = this;
++    if (bubble_view_->bubble_params().rime_actions) {
++      rime_title_row_ = AddChildView(std::make_unique<views::View>());
++      title_parent = rime_title_row_;
++    }
++    title_label_ = title_parent->AddChildView(std::make_unique<FadeLabelView>(
+         kHoverCardTitleMaxLines, CONTEXT_TAB_HOVER_CARD_TITLE,
+         views::style::STYLE_BODY_3_EMPHASIS));
++    if (rime_title_row_) {
++      rime_actions_slot_ =
++          rime::SetUpHoverCardTitleRow(rime_title_row_, title_label_);
++    }
+ 
+     domain_label_ = AddChildView(std::make_unique<FadeLabelView>(
+         1, views::style::CONTEXT_DIALOG_BODY_TEXT, views::style::STYLE_BODY_4));
+@@ -428,8 +440,11 @@
+       domain_label_->SetProperty(views::kMarginsKey, domain_margins);
+     }
+ 
+-    title_label_->SetProperty(views::kMarginsKey, title_margins);
+-    title_label_->SetProperty(
++    SetRimeTitleMargins(title_margins,
++                        bubble_view_->bubble_params().show_domain);
++    views::View* const title_box =
++        rime_title_row_ ? rime_title_row_.get() : title_label_.get();
++    title_box->SetProperty(
+         views::kFlexBehaviorKey,
+         views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToMinimum,
+                                  views::MaximumFlexSizeRule::kScaleToMaximum)
+@@ -470,7 +485,7 @@
+       if (domain_visible) {
+         title_margins.set_bottom(0);
+       }
+-      title_label_->SetProperty(views::kMarginsKey, title_margins);
++      SetRimeTitleMargins(title_margins, domain_visible);
+     }
+ 
+     footer_view_->SetAlertData(card_data.alert_data);
+@@ -527,6 +542,7 @@
+   FadeLabelView* title_label() { return title_label_; }
+   FadeLabelView* domain_label() { return domain_label_; }
+   FooterView* footer_view() { return footer_view_; }
++  views::View* rime_actions_slot() { return rime_actions_slot_; }
+ 
+   void SetTextFade(double percent) {
+     title_label_->SetFade(percent);
+@@ -537,8 +553,21 @@
+  private:
+   raw_ptr<FadeLabelView> title_label_ = nullptr;
+   raw_ptr<FadeLabelView> domain_label_ = nullptr;
++  // Rime: the title's margins, which go on its row when it has one.
++  void SetRimeTitleMargins(const gfx::Insets& margins, bool has_domain) {
++    if (rime_title_row_) {
++      rime_title_row_->SetProperty(
++          views::kMarginsKey, rime::GetHoverCardTitleRowMargins(has_domain));
++    } else {
++      title_label_->SetProperty(views::kMarginsKey, margins);
++    }
++  }
++
+   raw_ptr<FooterView> footer_view_ = nullptr;
+   raw_ptr<ThumbnailView> thumbnail_view_ = nullptr;
++  // Rime: the title's row, and the space in it for the action buttons.
++  raw_ptr<views::View> rime_title_row_ = nullptr;
++  raw_ptr<views::View> rime_actions_slot_ = nullptr;
+   const raw_ptr<TabHoverCardBubbleView> bubble_view_;
+ };
+ 
+@@ -709,7 +738,7 @@
+   // inside the browser window.
+   rime_extras_ = AddChildView(std::make_unique<rime::HoverCardExtrasView>(
+       params.rime_find_tab, params.rime_dismiss, params.rime_actions,
+-      params.show_image_preview));
++      tab_card_view_->rime_actions_slot()));
+   set_available_screen_bounds_callback(base::BindRepeating(
+       &rime::GetHoverCardAvailableBounds,
+       base::Unretained(static_cast<views::BubbleDialogDelegate*>(this))));
+@@ -817,6 +846,9 @@
+       views::BubbleFrameView::PreferredArrowAdjustment::kOffset);
+   // Rime: a card with buttons takes clicks.
+   GetBubbleFrameView()->set_hit_test_transparent(!bubble_params_.rime_actions);
++  if (bubble_params_.rime_actions) {
++    rime::AllowHoverCardClicks(GetWidget());
++  }
+ 
+   GetBubbleFrameView()->SetRoundedCorners(gfx::RoundedCornersF(corner_radius_));
+ 
+--- a/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
++++ b/chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.cc
+@@ -402,10 +402,8 @@
+ 
+ // static
+ bool TabHoverCardController::AreHoverCardImagesEnabled() {
+-  if (base::FeatureList::IsEnabled(features::kTabHoverCardImages)) {
+-    PrefService* pref_service = g_browser_process->local_state();
+-    return pref_service->GetBoolean(prefs::kHoverCardImagesEnabled);
+-  }
++  // Rime: hover cards show no page preview. Their buttons sit beside the
++  // title instead (rime::HoverCardExtrasView).
+   return false;
+ }
+ 
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -721,9 +721,8 @@
+ 
+   html_source->AddString("presetZoomFactors",
+                          zoom::GetPresetZoomFactorsAsJSON());
+-  html_source->AddBoolean(
+-      "showHoverCardImagesOption",
+-      base::FeatureList::IsEnabled(features::kTabHoverCardImages));
++  // Rime: hover cards show no page preview, so there's no switch for it.
++  html_source->AddBoolean("showHoverCardImagesOption", false);
+   html_source->AddBoolean("showGlassEffectEnabled",
+                           features::IsGlassFrameEnabled());
+   html_source->AddBoolean("showOrganizerPanelEnabled",
+--- a/ui/base/win/internal_constants.h
++++ b/ui/base/win/internal_constants.h
+@@ -24,6 +24,12 @@
+ // compositor).
+ inline constexpr wchar_t kWindowTranslucent[] = L"Chrome.WindowTranslucent";
+ 
++// Rime: a window with this property gets mouse clicks without being
++// activated. Without it, a window that can't be activated has its clicks
++// dropped (MA_NOACTIVATEANDEAT), so a tab hover card's buttons never got them.
++inline constexpr wchar_t kRimeClickWithoutActivation[] =
++    L"Rime.ClickWithoutActivation";
++
+ }  // namespace ui
+ 
+ #endif  // UI_BASE_WIN_INTERNAL_CONSTANTS_H_
+--- a/ui/views/win/hwnd_message_handler.cc
++++ b/ui/views/win/hwnd_message_handler.cc
+@@ -2179,6 +2179,7 @@
+   may_service_accessibility_requests_ = false;
+ 
+   ::RemoveProp(hwnd(), ui::kWindowTranslucent);
++  ::RemoveProp(hwnd(), ui::kRimeClickWithoutActivation);
+   session_change_observer_.reset();
+   delegate_->HandleDestroying();
+   // If the window going away is a fullscreen window then remove its references
+@@ -2501,6 +2502,11 @@
+     if (delegate_->CanActivate()) {
+       return MA_ACTIVATE;
+     }
++    // Rime: a window that asks for clicks gets them, still without being
++    // activated.
++    if (::GetProp(hwnd(), ui::kRimeClickWithoutActivation)) {
++      return MA_NOACTIVATE;
++    }
+     return MA_NOACTIVATEANDEAT;
+   }
+   if (::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_NOACTIVATE) {

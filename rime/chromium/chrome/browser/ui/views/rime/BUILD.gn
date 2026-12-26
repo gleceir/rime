@@ -30,7 +30,18 @@ if (is_win) {
 }
 
 source_set("aside_metrics") {
-  sources = [ "aside_metrics.h" ]
+  sources = [
+    "aside_metrics.h",
+
+    # Shared design values, which every view that has the window's metrics
+    # can use.
+    "rime_design.h",
+  ]
+  public_deps = [
+    "//base",
+    "//skia",
+    "//ui/gfx",
+  ]
 }
 
 source_set("split_view_style") {
@@ -310,6 +321,7 @@ source_set("rime_toast") {
   ]
   public_deps = [ "//base" ]
   deps = [
+    ":aside_metrics",
     "//cc/paint",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/ui:browser_element_identifiers",
@@ -341,6 +353,7 @@ source_set("download_flight_view") {
     "download_flight_view.h",
   ]
   deps = [
+    ":aside_metrics",
     "//base",
     "//cc/paint",
     "//chrome/app/vector_icons",
@@ -399,6 +412,7 @@ source_set("pinned_return_button") {
     "//ui/views",
   ]
   deps = [
+    ":aside_metrics",
     ":pinned_tile_icons",
     ":rime_toast",
     "//chrome/browser/profiles:profile",
@@ -427,6 +441,7 @@ source_set("sidebar_tidy") {
     "sidebar_tidy.h",
   ]
   deps = [
+    ":aside_metrics",
     ":frame_chip_colors",
     ":tab_cleanup",
     "//base",
@@ -531,6 +546,7 @@ source_set("tab_switcher") {
     "//ui/views",
   ]
   deps = [
+    ":aside_metrics",
     "//cc/paint",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/ui/browser_window",

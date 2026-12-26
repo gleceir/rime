@@ -80,6 +80,12 @@ void RimeSettingsWindowHandler::AddStrings(
       {"rimeWindowFonts", u"Fonts"},
       {"rimeWindowSidebarHeader", u"Sidebar"},
       {"rimeWindowAddressBarHeader", u"Address bar"},
+      {"rimeWindowUrlBarShortcuts", u"Show shortcuts when opening a new tab"},
+      {"rimeWindowUrlBarShortcutsDescription",
+       u"Sites under the floating address bar. Use + to add the page you're "
+       u"on, drag to reorder, and right-click to edit or remove"},
+      {"rimeWindowUrlBarShortcutsMostVisited",
+       u"Fill the rest with your most visited sites"},
       {"rimeWindowToolbar", u"Toolbar buttons"},
       {"rimeWindowToolbarButton", u"Customize…"},
       {"rimeWindowSidebarRight", u"Show the sidebar on the right"},
@@ -135,6 +141,13 @@ void RimeSettingsWindowHandler::AddStrings(
       {"rimeWindowTabCleanup12Hours", u"12 hours"},
       {"rimeWindowTabCleanup1Day", u"1 day"},
       {"rimeWindowTabCleanup1Week", u"1 week"},
+      {"rimeWindowKeepAppSitesAwake", u"Keep app sites awake"},
+      {"rimeWindowKeepAppSitesAwakeDescription",
+       u"Mail, calendar, chat and music sites such as Gmail, Slack and Spotify "
+       u"are never put to sleep, so their notifications and sound keep going"},
+      {"rimeWindowTidyTitles", u"Tidy tab titles"},
+      {"rimeWindowTidyTitlesDescription",
+       u"Leaves out unread counts and site names such as - YouTube"},
       {"rimeWindowSplitViewHeader", u"Split view"},
       {"rimeWindowSplitConfirmClose", u"Confirm before closing a split"},
       {"rimeWindowSplitConfirmCloseDescription",
@@ -144,7 +157,7 @@ void RimeSettingsWindowHandler::AddStrings(
        u"Holding a dragged tab over another tab makes them a split"},
       {"rimeWindowHoverCardActions", u"Hover card buttons"},
       {"rimeWindowHoverCardActionsDescription",
-       u"Pin, bookmark or split a tab from its preview"},
+       u"Pin, bookmark or split a tab from its hover card"},
   };
   for (const auto& string : kStrings) {
     html_source->AddString(string.name, string.value);

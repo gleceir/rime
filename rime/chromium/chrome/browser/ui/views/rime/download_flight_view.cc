@@ -28,6 +28,7 @@
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/rime/rime_prefs.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "chrome/browser/ui/views/toolbar/overflow_button.h"
 #include "chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.h"
 #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions_container.h"
@@ -82,12 +83,12 @@ namespace {
 // file icon, a 13 DIP title and an 11 DIP subtitle, 8 DIPs apart, 8×6 padding.
 constexpr int kCardWidth = 220;
 constexpr int kCardHeight = 48;
-constexpr int kCardRadius = 8;
+constexpr int kCardRadius = kRadiusCard;
 constexpr int kCardPaddingX = 8;
 constexpr int kCardIconSize = 24;
 constexpr int kCardIconSpacing = 8;
-constexpr int kTitleFontSize = 13;
-constexpr int kSubtitleFontSize = 11;
+constexpr int kTitleFontSize = kTextBody;
+constexpr int kSubtitleFontSize = kTextSmall;
 
 // The card starts this far above the bottom of the page panel.
 constexpr int kCardStartBottomMargin = 48;
@@ -165,26 +166,21 @@ struct CardColors {
 
 CardColors GetCardColors(bool dark) {
   if (dark) {
-    return {SkColorSetRGB(0x26, 0x26, 0x26), SkColorSetA(SK_ColorWHITE, 0x14),
+    return {SkColorSetRGB(0x26, 0x26, 0x26), GetFloatingOutline(dark),
             SkColorSetA(SK_ColorWHITE, 0xE6), SkColorSetA(SK_ColorWHITE, 0x99)};
   }
-  return {SkColorSetRGB(0xF9, 0xF9, 0xF9), SkColorSetA(SK_ColorBLACK, 0x12),
+  return {SkColorSetRGB(0xF9, 0xF9, 0xF9), GetFloatingOutline(dark),
           SkColorSetA(SK_ColorBLACK, 0xE4), SkColorSetA(SK_ColorBLACK, 0x9E)};
 }
 
 gfx::ShadowValues GetCardShadows() {
-  return {
-      gfx::ShadowValue(gfx::Vector2d(0, 8), 24,
-                       SkColorSetA(SK_ColorBLACK, 0x40)),
-      gfx::ShadowValue(gfx::Vector2d(0, 1), 4,
-                       SkColorSetA(SK_ColorBLACK, 0x33)),
-  };
+  return GetShadows(Elevation::kLifted);
 }
 
 gfx::FontList GetFont(int size) {
   const gfx::FontList& base = ui::ResourceBundle::GetSharedInstance().GetFontList(
       ui::ResourceBundle::BaseFont);
-  return base.DeriveWithSizeDelta(size - base.GetFontSize());
+  return WithTextSize(base, size);
 }
 
 // What the card shows about the download.
@@ -584,7 +580,7 @@ END_METADATA
 }  // namespace
 
 bool MaybeShowDownloadFlight(BrowserView* browser_view) {
-  if (!browser_view || !gfx::Animation::ShouldRenderRichAnimation()) {
+  if (!browser_view || !Animates()) {
     return false;
   }
   Profile* const profile = browser_view->GetProfile();

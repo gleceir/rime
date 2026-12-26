@@ -13,12 +13,14 @@
 #include "base/scoped_observation.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/gfx/font_list.h"
+#include "ui/gfx/geometry/rect.h"
 #include "chrome/browser/ui/rime/floating_url_bar.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/widget/widget_observer.h"
+#include "url/gurl.h"
 
 class BrowserView;
 class LocationBar;
@@ -31,6 +33,7 @@ class View;
 namespace rime {
 
 class FloatingUrlBarHost;
+class FloatingUrlBarShortcuts;
 
 // Whether `location_bar` is floating over the page.
 bool IsFloatingLocationBar(const LocationBar* location_bar);
@@ -137,12 +140,24 @@ class FloatingUrlBarController : public FloatingUrlBar,
   void FloatFocusedLocationBar();
   void CloseIfFocusLeft();
 
+  // Whether the row of shortcuts shows under the text: in a bar for a new
+  // tab, while no suggestions are open.
+  bool ShouldShowShortcuts() const;
+  // Opens a shortcut's site in a new tab, as the bar would.
+  void OpenShortcut(const GURL& url, int event_flags);
+
+  // Samples the page under the box, so its tint keeps the text and icons
+  // readable over it.
+  void SampleUnderBox();
+  void OnSampledUnderBox(float darkest, float brightest);
+
   bool ShouldHideToolbarLocationBar() const;
   // Hides or shows the location bar in the toolbar for the new tab page.
   void UpdateToolbarLocationBar();
 
   const raw_ptr<BrowserView> browser_view_;
   raw_ptr<FloatingUrlBarHost> host_ = nullptr;
+  raw_ptr<FloatingUrlBarShortcuts> shortcuts_ = nullptr;
   // Holds the location bar's place in the toolbar while it floats.
   raw_ptr<views::View> placeholder_ = nullptr;
   Reason reason_ = Reason::kFocus;
@@ -151,6 +166,9 @@ class FloatingUrlBarController : public FloatingUrlBar,
   std::u16string new_tab_draft_;
   // The omnibox's font in the toolbar, put back when the bar lands.
   std::optional<gfx::FontList> docked_font_;
+  // The part of the page last sampled under the box, cleared when the page
+  // changes.
+  gfx::Rect sampled_box_;
   // The suggestions panel's height, from SetFloatingPanelHeight().
   int panel_height_ = 0;
   // Set while the location bar is moving, when focus changes are our own.

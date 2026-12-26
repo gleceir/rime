@@ -27,6 +27,7 @@
 #include "chrome/browser/ui/tab_ui_helper.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
 #include "chrome/browser/ui/views/tabs/common/tab_view.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -75,7 +76,7 @@ constexpr int kHorizontalPadding = 9;
 constexpr int kChildSpacing = 6;
 constexpr int kFaviconSize = 16;
 constexpr int kArrowSize = 14;
-constexpr int kFontSize = 12;
+constexpr int kFontSize = kTextCaption;
 // Space between the pill and the edge of the list.
 constexpr int kEdgeInset = 6;
 // Narrower than this, the sidebar is collapsed to icons.
@@ -83,14 +84,10 @@ constexpr int kMinListWidth = 120;
 // The material: the toast's acrylic, over the blurred tabs.
 constexpr float kBlurSigma = 16.0f;
 
-constexpr base::TimeDelta kFadeDuration = base::Milliseconds(150);
-constexpr base::TimeDelta kScrollDuration = base::Milliseconds(220);
+constexpr base::TimeDelta kFadeDuration = kMotionFadeOut;
+constexpr base::TimeDelta kScrollDuration = kMotionScroll;
 // Tab layout animates; look again once it has settled.
 constexpr base::TimeDelta kSettleDelay = base::Milliseconds(300);
-
-bool Animates() {
-  return gfx::Animation::ShouldRenderRichAnimation();
-}
 
 void CollectTabViews(views::View* view, std::vector<TabView*>& out) {
   if (!view->GetVisible()) {
@@ -181,8 +178,7 @@ class OffscreenTabsPill : public views::Button,
     count_->SetCanProcessEventsWithinSubtree(false);
     const gfx::FontList& font = count_->font_list();
     count_->SetFontList(
-        font.DeriveWithSizeDelta(kFontSize - font.GetFontSize())
-            .DeriveWithWeight(gfx::Font::Weight::MEDIUM));
+        WithTextSize(font, kFontSize, gfx::Font::Weight::MEDIUM));
 
     arrow_ = AddChildView(std::make_unique<views::ImageView>());
     arrow_->SetImageSize(gfx::Size(kArrowSize, kArrowSize));
@@ -238,8 +234,7 @@ class OffscreenTabsPill : public views::Button,
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
     // The toast's acrylic tint, a step brighter under the pointer.
-    SkColor fill = dark ? SkColorSetARGB(0xCC, 0x17, 0x17, 0x17)
-                        : SkColorSetARGB(0xCC, 0xF3, 0xF3, 0xF3);
+    SkColor fill = GetFloatingFill(dark);
     if (hovered) {
       fill = color_utils::AlphaBlend(dark ? SK_ColorWHITE : SK_ColorBLACK,
                                      fill, 0.06f);
@@ -250,8 +245,7 @@ class OffscreenTabsPill : public views::Button,
     // A 1px flyout stroke.
     flags.setStyle(cc::PaintFlags::kStroke_Style);
     flags.setStrokeWidth(1.0f);
-    flags.setColor(dark ? SkColorSetA(SK_ColorWHITE, 0x17)
-                        : SkColorSetA(SK_ColorBLACK, 0x14));
+    flags.setColor(GetFloatingOutline(dark));
     gfx::RectF stroke = bounds;
     stroke.Inset(0.5f);
     canvas->DrawRoundRect(stroke, kPillRadius - 0.5f, flags);
@@ -458,15 +452,14 @@ class OffscreenTabsPill : public views::Button,
     }
     {
       ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
-      settings.SetTransitionDuration(Animates() ? kFadeDuration
-                                                : base::TimeDelta());
+      settings.SetTransitionDuration(Motion(kFadeDuration));
       settings.SetTweenType(gfx::Tween::EASE_OUT);
       layer()->SetOpacity(shown ? 1.0f : 0.0f);
     }
     if (!shown) {
       // Out of the focus order and the accessibility tree once faded.
       hide_timer_.Start(FROM_HERE,
-                        Animates() ? kFadeDuration : base::TimeDelta(),
+                        Motion(kFadeDuration),
                         base::BindOnce(
                             [](OffscreenTabsPill* pill) {
                               if (!pill->shown_) {

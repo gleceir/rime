@@ -318,6 +318,23 @@ export const PANES: Pane[] = [
           },
           {
             kind: 'toggle',
+            pref: 'rime.urlbar.shortcuts',
+            label: 'rimeWindowUrlBarShortcuts',
+            sub: 'rimeWindowUrlBarShortcutsDescription',
+            indent: true,
+            // Only the floating bar has them.
+            when: pref => pref('rime.urlbar.float_mode') !== 2,
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.urlbar.shortcuts_most_visited',
+            label: 'rimeWindowUrlBarShortcutsMostVisited',
+            indent: true,
+            when: pref => pref('rime.urlbar.float_mode') !== 2 &&
+                pref('rime.urlbar.shortcuts') === true,
+          },
+          {
+            kind: 'toggle',
             pref: 'helium.browser.minimal_location_bar',
             label: 'minimalLocationBar',
           },
@@ -365,6 +382,12 @@ export const PANES: Pane[] = [
             label: 'rimeWindowTabSwitcher',
             sub: 'rimeWindowTabSwitcherDescription',
           },
+          {
+            kind: 'toggle',
+            pref: 'rime.tidy_tab_titles',
+            label: 'rimeWindowTidyTitles',
+            sub: 'rimeWindowTidyTitlesDescription',
+          },
         ],
       },
       {
@@ -406,6 +429,12 @@ export const PANES: Pane[] = [
             ],
             indent: true,
             when: pref => pref('rime.tab_cleanup_enabled') === true,
+          },
+          {
+            kind: 'toggle',
+            pref: 'rime.keep_app_sites_awake',
+            label: 'rimeWindowKeepAppSitesAwake',
+            sub: 'rimeWindowKeepAppSitesAwakeDescription',
           },
         ],
       },
@@ -465,11 +494,6 @@ export const PANES: Pane[] = [
       {
         title: 'rimeWindowHoverCardsHeader',
         rows: [
-          {
-            kind: 'toggle',
-            pref: 'browser.hovercard.image_previews_enabled',
-            label: 'showHoverCardImages',
-          },
           {
             kind: 'toggle',
             pref: 'browser.hovercard.memory_usage_enabled',

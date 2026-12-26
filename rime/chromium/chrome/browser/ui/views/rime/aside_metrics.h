@@ -7,7 +7,8 @@
 namespace rime {
 
 // Sizes of the Aside-style window: a full-height sidebar beside one panel that
-// holds the toolbar and the page.
+// holds the toolbar and the page. The values every view shares (motion,
+// elevation, corners, fills and type) are in rime_design.h.
 
 // The corner of the page panel where it meets the sidebar.
 inline constexpr int kPagePanelCornerRadius = 8;

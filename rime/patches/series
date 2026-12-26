@@ -51,4 +51,7 @@ rime/sidebar-tidy.patch
 rime/tab-rename.patch
 rime/split-extras.patch
 rime/download-animation.patch
+rime/hover-card-actions-row.patch
+rime/floating-url-bar-shortcuts.patch
 rime/tab-audio-indicator.patch
+rime/dia-small-touches.patch

@@ -22,6 +22,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/views/rime/frame_chip_colors.h"
 #include "chrome/browser/ui/views/rime/offscreen_tabs_pill.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "chrome/browser/ui/views/rime/tab_cleanup.h"
 #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -59,14 +60,14 @@ namespace rime {
 namespace {
 
 // Dia's "Clear": small semibold text, dim until the pointer is on it.
-constexpr int kFontSize = 11;
+constexpr int kFontSize = kTextSmall;
 constexpr int kLinkHeight = 20;
 constexpr int kLinkPadding = 6;
 // The text ends where a tab's close button does.
 constexpr int kTrailingInset = 10;
 // Narrower than this, the sidebar is collapsed to icons.
 constexpr int kMinRowWidth = 120;
-constexpr base::TimeDelta kFadeDuration = base::Milliseconds(150);
+constexpr base::TimeDelta kFadeDuration = kMotionFadeOut;
 
 // Tells its owner when a view it watches moves, resizes, shows or hides, or
 // is deleted. A separate object, since views::Button is a ViewObserver itself.
@@ -139,8 +140,7 @@ class ClearTabsLink : public views::Button,
     label_->GetViewAccessibility().SetIsIgnored(true);
     const gfx::FontList& font = label_->font_list();
     label_->SetFontList(
-        font.DeriveWithSizeDelta(kFontSize - font.GetFontSize())
-            .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
+        WithTextSize(font, kFontSize, gfx::Font::Weight::SEMIBOLD));
 
     if (Profile* const profile = browser_->GetProfile()) {
       pref_change_registrar_.Init(profile->GetPrefs());
@@ -297,17 +297,15 @@ class ClearTabsLink : public views::Button,
     if (shown) {
       SetVisible(true);
     }
-    const bool animates = gfx::Animation::ShouldRenderRichAnimation();
     {
       ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
-      settings.SetTransitionDuration(animates ? kFadeDuration
-                                              : base::TimeDelta());
+      settings.SetTransitionDuration(Motion(kFadeDuration));
       settings.SetTweenType(gfx::Tween::EASE_OUT);
       layer()->SetOpacity(shown ? 1.0f : 0.0f);
     }
     if (!shown) {
       hide_timer_.Start(FROM_HERE,
-                        animates ? kFadeDuration : base::TimeDelta(),
+                        Motion(kFadeDuration),
                         base::BindOnce(
                             [](ClearTabsLink* link) {
                               if (!link->shown_) {

@@ -69,6 +69,15 @@ inline constexpr char kSplitDragMerge[] = "rime.split_drag_merge";
 // On by default.
 inline constexpr char kDownloadAnimation[] = "rime.download_animation";
 
+// Whether tab titles drop unread counters such as "(3) " and the site's own
+// name, as in " - YouTube" (rime/tab_title_tidy.h). On by default.
+inline constexpr char kTidyTabTitles[] = "rime.tidy_tab_titles";
+
+// Whether a built-in list of app-like sites (mail, calendars, chat, music) is
+// never frozen or discarded, so their notifications and sound keep going.
+// On by default.
+inline constexpr char kKeepAppSitesAwake[] = "rime.keep_app_sites_awake";
+
 // Values of kTabCleanupAfter. Stored in prefs: don't renumber.
 enum class TabCleanupAfter {
   k12Hours = 0,

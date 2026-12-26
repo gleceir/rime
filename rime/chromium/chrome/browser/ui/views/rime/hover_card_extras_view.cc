@@ -12,6 +12,7 @@
 #include "base/location.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
+#include "build/build_config.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -21,19 +22,18 @@
 #include "chrome/browser/ui/rime/rime_prefs.h"
 #include "chrome/browser/ui/tabs/tab_data.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
-#include "chrome/browser/ui/tabs/tab_style.h"
-#include "chrome/browser/ui/thumbnails/thumbnail_image.h"
 #include "chrome/browser/ui/views/chrome_typography.h"
 #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
 #include "chrome/browser/ui/views/rime/aside_icons.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h"
-#include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_thumbnail_observer.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_utils.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/split_tab_data.h"
 #include "components/url_formatter/url_formatter.h"
-#include "third_party/skia/include/core/SkRRect.h"
+#include "components/vector_icons/vector_icons.h"
+#include "content/public/browser/web_contents.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
@@ -41,9 +41,7 @@
 #include "ui/display/screen.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/insets.h"
-#include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/geometry/vector2d.h"
-#include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/gfx/scoped_canvas.h"
 #include "ui/gfx/text_constants.h"
@@ -52,33 +50,49 @@
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/layout/box_layout.h"
+#include "ui/views/layout/flex_layout.h"
+#include "ui/views/layout/flex_layout_types.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/widget/widget.h"
 #include "url/gurl.h"
+
+#if BUILDFLAG(IS_WIN)
+#include <windows.h>
+
+#include "ui/base/win/internal_constants.h"
+#include "ui/views/win/hwnd_util.h"
+#endif
 
 namespace rime {
 
 namespace {
 
-// The card's text sits 12 DIPs from its edges, as in Chromium's card.
+// Chromium's card: text 12 DIPs from its edges, and 4 DIPs between the title
+// and the domain.
 constexpr int kTextInset = 12;
-constexpr int kTitleDomainSpacing = 2;
+constexpr int kTitleDomainSpacing = 4;
+// Space between the halves of a split.
 constexpr int kHalfSpacing = 8;
-constexpr int kThumbnailSpacing = 8;
-constexpr int kThumbnailTopMargin = 10;
-constexpr int kThumbnailCornerRadius = 6;
 
-// The action row: 28 DIP buttons whose icons line up with the text above.
-constexpr int kActionButtonSize = 28;
-constexpr int kActionButtonCornerRadius = 8;
-constexpr int kActionRowInset = kTextInset - (kActionButtonSize - 16) / 2;
-constexpr int kActionRowVerticalInset = 6;
-constexpr int kActionButtonSpacing = 2;
+// The buttons: 24 DIP squares with 16 DIP icons. Their squares reach this far
+// past the icons, into the card's margins, so the icons line up with the
+// text's edges.
+constexpr int kActionButtonSize = 24;
+constexpr int kActionIconSize = 16;
+constexpr int kActionOverhang = (kActionButtonSize - kActionIconSize) / 2;
+constexpr int kActionButtonCornerRadius = kRadiusControl;
+constexpr int kActionButtonSpacing = 0;
+// The space between the title and the first icon.
+constexpr int kTitleActionsGap = 8;
+// The title's first line is 20 DIPs tall; the buttons are centered on it, so
+// they start this far above it.
+constexpr int kTitleLineHeight = 20;
+constexpr int kTitleNudge = (kActionButtonSize - kTitleLineHeight) / 2;
 // The same faint wash as the tab row's buttons (8%), a little stronger
 // pressed (14%). At rest the icon is dimmed to 73%, as the New Tab plus is
 // when hovered.
-constexpr SkAlpha kActionHoverAlpha = 0x14;
-constexpr SkAlpha kActionPressedAlpha = 0x24;
+constexpr SkAlpha kActionHoverAlpha = kHoverAlpha;
+constexpr SkAlpha kActionPressedAlpha = kPressedAlpha;
 constexpr int kActionIconOpacityPercent = 73;
 
 std::u16string FormatDomain(const tabs::TabData& data) {
@@ -112,10 +126,6 @@ bookmarks::BookmarkModel* GetBookmarkModel(tabs::TabInterface* tab) {
   return model && model->loaded() ? model : nullptr;
 }
 
-int GetCardWidth() {
-  return TabStyle::Get()->GetPreviewImageSize().width();
-}
-
 }  // namespace
 
 // A 28 DIP icon button with the tab row's hover wash. The icon is outline;
@@ -133,6 +143,14 @@ class HoverCardActionButton : public views::Button {
     // Clicking the card must not take focus from the page.
     SetFocusBehavior(FocusBehavior::NEVER);
     SetInstallFocusRingOnFocus(false);
+  }
+
+  void SetIcon(const gfx::VectorIcon& icon) {
+    if (icon_ == &icon) {
+      return;
+    }
+    icon_ = &icon;
+    SchedulePaint();
   }
 
   void SetOn(bool on) {
@@ -195,7 +213,7 @@ class HoverCardActionButton : public views::Button {
   }
 
  private:
-  const raw_ptr<const gfx::VectorIcon> icon_;
+  raw_ptr<const gfx::VectorIcon> icon_;
   const int icon_size_;
   bool on_ = false;
 };
@@ -203,65 +221,43 @@ class HoverCardActionButton : public views::Button {
 BEGIN_METADATA(HoverCardActionButton)
 END_METADATA
 
-// One half's page preview, cropped to fill its box from the top, with
-// rounded corners. Without an image it shows a faint placeholder.
-class HoverCardSplitThumbnail : public views::View {
-  METADATA_HEADER(HoverCardSplitThumbnail, views::View)
-
- public:
-  explicit HoverCardSplitThumbnail(gfx::Size size) : size_(size) {}
-
-  void SetImage(gfx::ImageSkia image) {
-    image_ = std::move(image);
-    SchedulePaint();
+void AllowHoverCardClicks(views::Widget* widget) {
+#if BUILDFLAG(IS_WIN)
+  // The window's own message handler removes the property as it goes.
+  if (HWND hwnd = widget ? views::HWNDForWidget(widget) : nullptr) {
+    ::SetProp(hwnd, ui::kRimeClickWithoutActivation,
+              reinterpret_cast<HANDLE>(1));
   }
+#endif
+}
 
-  // views::View:
-  gfx::Size CalculatePreferredSize(
-      const views::SizeBounds& available_size) const override {
-    return size_;
-  }
+views::View* SetUpHoverCardTitleRow(views::View* row, views::View* title) {
+  row->SetLayoutManager(std::make_unique<views::FlexLayout>())
+      ->SetOrientation(views::LayoutOrientation::kHorizontal)
+      .SetCrossAxisAlignment(views::LayoutAlignment::kStart);
+  title->SetProperty(
+      views::kFlexBehaviorKey,
+      views::FlexSpecification(views::LayoutOrientation::kHorizontal,
+                               views::MinimumFlexSizeRule::kScaleToZero,
+                               views::MaximumFlexSizeRule::kUnbounded,
+                               /*adjust_height_for_width=*/true));
+  // The title keeps 12 DIPs from the card's edge when there are no buttons.
+  title->SetProperty(views::kMarginsKey,
+                     gfx::Insets::TLBR(kTitleNudge, 0, 0, kActionOverhang));
+  views::View* slot = row->AddChildView(std::make_unique<views::View>());
+  // A box layout, which takes no room for buttons that are hidden.
+  slot->SetLayoutManager(std::make_unique<views::BoxLayout>());
+  slot->SetProperty(
+      views::kMarginsKey,
+      gfx::Insets::TLBR(0, kTitleActionsGap - 2 * kActionOverhang, 0, 0));
+  return slot;
+}
 
-  void OnPaint(gfx::Canvas* canvas) override {
-    const gfx::Rect bounds = GetLocalBounds();
-    if (bounds.IsEmpty()) {
-      return;
-    }
-    const SkRRect rrect =
-        SkRRect::MakeRectXY(gfx::RectToSkRect(bounds), kThumbnailCornerRadius,
-                            kThumbnailCornerRadius);
-    if (image_.isNull() || image_.width() <= 0 || image_.height() <= 0) {
-      const SkColor foreground =
-          GetColorProvider()->GetColor(kColorTabHoverCardForeground);
-      cc::PaintFlags flags;
-      flags.setAntiAlias(true);
-      flags.setColor(SkColorSetA(foreground, 0x14));
-      canvas->sk_canvas()->drawRRect(rrect, flags);
-      return;
-    }
-
-    gfx::ScopedCanvas scoped(canvas);
-    canvas->sk_canvas()->clipRRect(rrect, true);
-    const float scale =
-        std::max(static_cast<float>(bounds.width()) / image_.width(),
-                 static_cast<float>(bounds.height()) / image_.height());
-    const int src_width =
-        std::min(image_.width(), static_cast<int>(bounds.width() / scale));
-    const int src_height =
-        std::min(image_.height(), static_cast<int>(bounds.height() / scale));
-    const int src_x = (image_.width() - src_width) / 2;
-    canvas->DrawImageInt(image_, src_x, 0, src_width, src_height, bounds.x(),
-                         bounds.y(), bounds.width(), bounds.height(),
-                         /*filter=*/true);
-  }
-
- private:
-  const gfx::Size size_;
-  gfx::ImageSkia image_;
-};
-
-BEGIN_METADATA(HoverCardSplitThumbnail)
-END_METADATA
+gfx::Insets GetHoverCardTitleRowMargins(bool has_domain) {
+  return gfx::Insets::TLBR(kTextInset - kTitleNudge, kTextInset,
+                           has_domain ? 0 : kTextInset - kTitleNudge,
+                           kTextInset - kActionOverhang);
+}
 
 tabs::TabInterface* FindTabForHoverCardTarget(
     TabStripRegionView* tab_strip,
@@ -315,114 +311,114 @@ gfx::Rect GetHoverCardAvailableBounds(views::BubbleDialogDelegate* bubble,
 HoverCardExtrasView::HoverCardExtrasView(FindTabCallback find_tab,
                                          base::RepeatingClosure dismiss,
                                          bool actions_enabled,
-                                         bool show_images)
+                                         views::View* tab_card_slot)
     : find_tab_(std::move(find_tab)),
       dismiss_(std::move(dismiss)),
-      actions_enabled_(actions_enabled),
-      show_images_(show_images) {
+      actions_enabled_(actions_enabled && tab_card_slot),
+      tab_card_slot_(tab_card_slot) {
+  // A box layout, which gives nothing to the panel while it's hidden.
   SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kVertical));
 
-  // The split panel: both halves' titles and domains, then their previews.
+  // The split panel: each half's title row, then its domain, laid out as the
+  // single tab's card is (GetHoverCardTitleRowMargins()).
   split_panel_ = AddChildView(std::make_unique<views::View>());
   auto* split_layout =
       split_panel_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kVertical, gfx::Insets(kTextInset)));
+          views::BoxLayout::Orientation::kVertical,
+          gfx::Insets::TLBR(kTextInset - kTitleNudge, kTextInset, kTextInset,
+                            kTextInset - kActionOverhang)));
   split_layout->set_cross_axis_alignment(
       views::BoxLayout::CrossAxisAlignment::kStretch);
-  split_panel_->SetCanProcessEventsWithinSubtree(false);
-
-  const int thumbnail_width =
-      (GetCardWidth() - 2 * kTextInset - kThumbnailSpacing) / 2;
-  const gfx::Size thumbnail_size(thumbnail_width, thumbnail_width * 9 / 16);
 
   for (size_t i = 0; i < halves_.size(); ++i) {
     Half& half = halves_[i];
-    auto* text = split_panel_->AddChildView(std::make_unique<views::View>());
-    auto* text_layout =
-        text->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kVertical, gfx::Insets(),
-            kTitleDomainSpacing));
-    text_layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kStretch);
+    auto* row = split_panel_->AddChildView(std::make_unique<views::View>());
     if (i > 0) {
-      text->SetProperty(views::kMarginsKey,
-                        gfx::Insets::TLBR(kHalfSpacing, 0, 0, 0));
+      row->SetProperty(views::kMarginsKey,
+                       gfx::Insets::TLBR(kHalfSpacing, 0, 0, 0));
     }
-
-    half.title = text->AddChildView(std::make_unique<views::Label>(
+    half.title = row->AddChildView(std::make_unique<views::Label>(
         std::u16string(), CONTEXT_TAB_HOVER_CARD_TITLE,
         views::style::STYLE_BODY_3_EMPHASIS));
     half.title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     half.title->SetElideBehavior(gfx::ELIDE_TAIL);
     half.title->SetEnabledColor(kColorTabHoverCardForeground);
     half.title->SetBackgroundColor(kColorTabHoverCardBackground);
+    half.title->SetCanProcessEventsWithinSubtree(false);
+    half.slot = SetUpHoverCardTitleRow(row, half.title);
 
-    half.domain = text->AddChildView(std::make_unique<views::Label>(
+    half.domain = split_panel_->AddChildView(std::make_unique<views::Label>(
         std::u16string(), views::style::CONTEXT_DIALOG_BODY_TEXT,
         views::style::STYLE_BODY_4));
     half.domain->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     half.domain->SetElideBehavior(gfx::ELIDE_HEAD);
     half.domain->SetEnabledColor(kColorTabHoverCardSecondaryText);
     half.domain->SetBackgroundColor(kColorTabHoverCardBackground);
+    half.domain->SetCanProcessEventsWithinSubtree(false);
+    // The row reaches past the title's first line; the domain sits 4 DIPs
+    // below the line, and keeps the text's right edge.
+    half.domain->SetProperty(
+        views::kMarginsKey,
+        gfx::Insets::TLBR(kTitleDomainSpacing - kTitleNudge, 0, 0,
+                          kActionOverhang));
   }
-
-  thumbnails_ = split_panel_->AddChildView(std::make_unique<views::View>());
-  thumbnails_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kHorizontal, gfx::Insets(),
-      kThumbnailSpacing));
-  thumbnails_->SetProperty(views::kMarginsKey,
-                           gfx::Insets::TLBR(kThumbnailTopMargin, 0, 0, 0));
-  for (size_t i = 0; i < halves_.size(); ++i) {
-    halves_[i].thumbnail = thumbnails_->AddChildView(
-        std::make_unique<HoverCardSplitThumbnail>(thumbnail_size));
-  }
-  thumbnails_->SetVisible(false);
   split_panel_->SetVisible(false);
 
-  // The action row.
+  // The buttons, which start in the single tab's row and move to a half's
+  // row for a split (PlaceActions()).
   if (actions_enabled_) {
-    actions_ = AddChildView(std::make_unique<views::View>());
-    auto* actions_layout =
-        actions_->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal,
-            gfx::Insets::VH(kActionRowVerticalInset, kActionRowInset),
-            kActionButtonSpacing));
-    actions_layout->set_main_axis_alignment(
-        views::BoxLayout::MainAxisAlignment::kStart);
+    actions_ = tab_card_slot_->AddChildView(std::make_unique<views::View>());
+    actions_->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(),
+        kActionButtonSpacing));
 
+    mute_button_ =
+        actions_->AddChildView(std::make_unique<HoverCardActionButton>(
+            base::BindRepeating(&HoverCardExtrasView::ToggleSiteMuted,
+                                base::Unretained(this)),
+            vector_icons::kVolumeUpIcon, kActionIconSize));
     pin_button_ =
         actions_->AddChildView(std::make_unique<HoverCardActionButton>(
             base::BindRepeating(&HoverCardExtrasView::TogglePinned,
                                 base::Unretained(this)),
-            ::kKeepIcon, 20));
+            ::kKeepIcon, kActionIconSize));
     bookmark_button_ =
         actions_->AddChildView(std::make_unique<HoverCardActionButton>(
             base::BindRepeating(&HoverCardExtrasView::ToggleBookmark,
                                 base::Unretained(this)),
-            rime::kBookmarkIcon, 18));
+            rime::kBookmarkIcon, kActionIconSize));
     split_button_ =
         actions_->AddChildView(std::make_unique<HoverCardActionButton>(
             base::BindRepeating(&HoverCardExtrasView::SplitWithActive,
                                 base::Unretained(this)),
-            ::kSplitSceneIcon, 20));
+            ::kSplitSceneIcon, kActionIconSize));
     split_button_->SetLabel(u"Split with current tab");
     actions_->SetVisible(false);
   }
 }
 
-HoverCardExtrasView::~HoverCardExtrasView() = default;
+HoverCardExtrasView::~HoverCardExtrasView() {
+  // The buttons may live in Chromium's card, which can go first.
+  mute_button_ = nullptr;
+  pin_button_ = nullptr;
+  bookmark_button_ = nullptr;
+  split_button_ = nullptr;
+  actions_ = nullptr;
+}
 
 bool HoverCardExtrasView::Update(const HoverCardAnchorTarget* target) {
   tabs::TabInterface* tab =
       target && find_tab_ ? find_tab_.Run(target) : nullptr;
   tab_ = tab ? tab->GetHandle() : tabs::TabHandle();
-  UpdateSplit(tab);
+  const std::optional<size_t> half = UpdateSplit(tab);
+  PlaceActions(half ? halves_[*half].slot.get() : tab_card_slot_.get());
   UpdateActions(tab);
-  return split_panel_->GetVisible();
+  return half.has_value();
 }
 
-void HoverCardExtrasView::UpdateSplit(tabs::TabInterface* tab) {
+std::optional<size_t> HoverCardExtrasView::UpdateSplit(
+    tabs::TabInterface* tab) {
   std::vector<tabs::TabInterface*> tabs;
   if (tab && tab->IsSplit() && tab->GetSplit().has_value() &&
       tab->GetBrowserWindowInterface() &&
@@ -433,21 +429,11 @@ void HoverCardExtrasView::UpdateSplit(tabs::TabInterface* tab) {
       tabs = split->ListTabs();
     }
   }
-  if (tabs.size() != halves_.size()) {
+  const auto it = std::find(tabs.begin(), tabs.end(), tab);
+  if (tabs.size() != halves_.size() || it == tabs.end()) {
     split_panel_->SetVisible(false);
-    for (Half& half : halves_) {
-      half.subscription = {};
-      half.observer.reset();
-    }
-    return;
+    return std::nullopt;
   }
-
-  // A split on screen needs no preview of itself.
-  const bool show_thumbnails =
-      show_images_ && std::none_of(tabs.begin(), tabs.end(),
-                                   [](const tabs::TabInterface* half_tab) {
-                                     return half_tab->IsActivated();
-                                   });
 
   for (size_t i = 0; i < halves_.size(); ++i) {
     Half& half = halves_[i];
@@ -460,44 +446,20 @@ void HoverCardExtrasView::UpdateSplit(tabs::TabInterface* tab) {
     const std::u16string domain = FormatDomain(data);
     half.domain->SetText(domain);
     half.domain->SetVisible(!domain.empty());
-
-    if (!show_thumbnails) {
-      half.subscription = {};
-      half.observer.reset();
-      continue;
-    }
-    const scoped_refptr<ThumbnailImage>& thumbnail = data.thumbnail;
-    const bool has_data = thumbnail && thumbnail->has_data();
-    if (!thumbnail || data.is_crashed || (data.is_tab_discarded && !has_data)) {
-      half.subscription = {};
-      half.observer.reset();
-      half.thumbnail->SetImage(gfx::ImageSkia());
-      continue;
-    }
-    if (!half.observer) {
-      half.observer = std::make_unique<TabHoverCardThumbnailObserver>();
-      half.subscription = half.observer->AddCallback(base::BindRepeating(
-          [](base::WeakPtr<HoverCardExtrasView> view, size_t index,
-             TabHoverCardThumbnailObserver* observer, gfx::ImageSkia image) {
-            if (view) {
-              view->OnThumbnail(index, std::move(image));
-            }
-          },
-          weak_ptr_factory_.GetWeakPtr(), i));
-    }
-    if (half.observer->current_image() != thumbnail) {
-      half.thumbnail->SetImage(gfx::ImageSkia());
-      half.observer->Observe(thumbnail);
-    }
   }
-  thumbnails_->SetVisible(show_thumbnails);
   split_panel_->SetVisible(true);
+  return static_cast<size_t>(it - tabs.begin());
 }
 
-void HoverCardExtrasView::OnThumbnail(size_t half, gfx::ImageSkia image) {
-  if (half < halves_.size()) {
-    halves_[half].thumbnail->SetImage(std::move(image));
+void HoverCardExtrasView::PlaceActions(views::View* slot) {
+  if (!actions_ || !slot || actions_->parent() == slot) {
+    return;
   }
+  views::View* const parent = actions_->parent();
+  std::unique_ptr<views::View> owned =
+      parent->RemoveChildViewT(actions_.get());
+  parent->InvalidateLayout();
+  slot->AddChildView(std::move(owned));
 }
 
 void HoverCardExtrasView::UpdateActions(tabs::TabInterface* tab) {
@@ -513,6 +475,20 @@ void HoverCardExtrasView::UpdateActions(tabs::TabInterface* tab) {
     return;
   }
   actions_->SetVisible(true);
+
+  // Mute site, as in the tab's menu, while the tab plays sound or is muted.
+  // The icon shows the site's state: a speaker, or a crossed-out one when
+  // the site is muted.
+  content::WebContents* const contents = tab->GetContents();
+  const bool has_sound =
+      contents && (contents->IsCurrentlyAudible() || contents->IsAudioMuted());
+  mute_button_->SetVisible(has_sound);
+  if (has_sound) {
+    const bool will_mute = model->WillContextMenuMuteSites(tab_);
+    mute_button_->SetIcon(will_mute ? vector_icons::kVolumeUpIcon
+                                    : vector_icons::kVolumeOffIcon);
+    mute_button_->SetLabel(will_mute ? u"Mute site" : u"Unmute site");
+  }
 
   const bool pinned = tab->IsPinned();
   pin_button_->SetOn(pinned);
@@ -533,7 +509,22 @@ void HoverCardExtrasView::UpdateActions(tabs::TabInterface* tab) {
   const tabs::TabInterface* active = model->GetActiveTab();
   split_button_->SetVisible(active && active != tab && !tab->IsActivated() &&
                             !tab->IsSplit() && !active->IsSplit());
+  actions_->InvalidateLayout();
   PreferredSizeChanged();
+}
+
+void HoverCardExtrasView::ToggleSiteMuted() {
+  tabs::TabInterface* tab = tab_.Get();
+  if (!tab || !tab->GetBrowserWindowInterface() ||
+      !tab->GetBrowserWindowInterface()->GetTabStripModel()) {
+    return;
+  }
+  // The same path as the tab menu's "Mute site", which also covers the other
+  // selected tabs when this one is selected.
+  tab->GetBrowserWindowInterface()
+      ->GetTabStripModel()
+      ->ExecuteContextMenuCommand(tab_, TabStripModel::CommandToggleSiteMuted);
+  UpdateActions(tab);
 }
 
 void HoverCardExtrasView::TogglePinned() {

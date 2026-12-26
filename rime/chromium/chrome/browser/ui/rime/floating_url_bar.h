@@ -35,6 +35,16 @@ inline constexpr char kUrlBarFloatModePref[] = "rime.urlbar.float_mode";
 inline constexpr char kFloatNewTabsInHorizontalLayoutPref[] =
     "rime.urlbar.float_new_tabs_horizontal";
 
+// Whether the floating bar shows a row of the most visited sites when it opens
+// for a new tab (FloatingUrlBarShortcuts).
+inline constexpr char kFloatingBarShortcutsPref[] = "rime.urlbar.shortcuts";
+// The user's own shortcuts, in order: a list of {"url", "title"}.
+inline constexpr char kFloatingBarShortcutSitesPref[] =
+    "rime.urlbar.shortcut_sites";
+// Whether the most visited sites fill the rest of the row.
+inline constexpr char kFloatingBarShortcutsMostVisitedPref[] =
+    "rime.urlbar.shortcuts_most_visited";
+
 void RegisterFloatingUrlBarPrefs(PrefRegistrySimple* registry);
 UrlBarFloatMode GetUrlBarFloatMode(const PrefService* prefs);
 

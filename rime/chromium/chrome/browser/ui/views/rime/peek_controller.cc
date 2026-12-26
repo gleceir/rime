@@ -27,6 +27,7 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/browser/ui/views/rime/aside_metrics.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "chrome/browser/ui/views/rime/split_view_style.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -97,12 +98,8 @@ constexpr int kMinTopMargin = 16;
 // card apart from it.
 constexpr float kBackdropBlurSigma = 6.0f;
 
-constexpr int kShadowElevation = 16;
-
 gfx::ShadowValues GetCardShadows() {
-  return gfx::ShadowValue::MakeShadowValues(
-      kShadowElevation, SkColorSetA(SK_ColorBLACK, 0x3D),
-      SkColorSetA(SK_ColorBLACK, 0x29));
+  return GetShadows(Elevation::kRaised);
 }
 
 // The buttons' chips. Over the dimmed page, a dark theme's background color is

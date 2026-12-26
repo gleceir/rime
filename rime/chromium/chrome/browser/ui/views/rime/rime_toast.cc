@@ -4,8 +4,10 @@
 #include "chrome/browser/ui/views/rime/rime_toast.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/location.h"
@@ -23,6 +25,7 @@
 #include "chrome/browser/ui/rime/rime_prefs.h"
 #include "chrome/browser/ui/browser_element_identifiers.h"
 #include "chrome/browser/ui/views/interaction/browser_elements_views.h"
+#include "chrome/browser/ui/views/rime/rime_design.h"
 #include "components/prefs/pref_service.h"
 #include "third_party/skia/include/core/SkClipOp.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -57,6 +60,7 @@
 #include "ui/gfx/shadow_value.h"
 #include "ui/gfx/skia_paint_util.h"
 #include "ui/gfx/text_constants.h"
+#include "ui/gfx/text_utils.h"
 #include "ui/gfx/vector_icon_types.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/button/button.h"
@@ -88,7 +92,7 @@ constexpr int kIconSize = 16;
 constexpr int kLeadingPadding = 10;
 constexpr int kIconTextGap = 8;
 constexpr int kTrailingPadding = 16;
-constexpr int kFontSize = 13;
+constexpr int kFontSize = kTextBody;
 constexpr int kButtonGap = 12;
 // The button's corners are concentric with the pill's.
 constexpr int kButtonHeight = 24;
@@ -104,12 +108,12 @@ constexpr int kSideMargin = 16;
 // The page behind the pill is blurred, as behind the floating address bar.
 constexpr float kBlurSigma = 24.0f;
 
-// Timings. The pill fades in and rises 8 DIPs as Dia's popovers do, and
-// leaves a little faster than it came.
-constexpr base::TimeDelta kShowDuration = base::Milliseconds(200);
-constexpr base::TimeDelta kHideDuration = base::Milliseconds(150);
-constexpr int kRiseDistance = 8;
-constexpr base::TimeDelta kIconDuration = base::Milliseconds(340);
+// Timings. The pill fades in and rises as Dia's popovers do, and leaves a
+// little faster than it came.
+constexpr base::TimeDelta kShowDuration = kMotionToastIn;
+constexpr base::TimeDelta kHideDuration = kMotionFadeOut;
+constexpr int kRiseDistance = kPopoverRise;
+constexpr base::TimeDelta kIconDuration = kMotionPop;
 constexpr base::TimeDelta kDwell = base::Seconds(3);
 constexpr base::TimeDelta kDwellWithAction = base::Seconds(5);
 // How long the pill stays after the pointer leaves it.
@@ -118,10 +122,6 @@ constexpr base::TimeDelta kDwellAfterHover = base::Seconds(2);
 // Rime's teal accent, as on the floating address bar's URLs.
 constexpr SkColor kAccentLight = SkColorSetRGB(0x2A, 0x84, 0xA4);
 constexpr SkColor kAccentDark = SkColorSetRGB(0x5C, 0xB8, 0xD6);
-
-bool Animates() {
-  return gfx::Animation::ShouldRenderRichAnimation();
-}
 
 bool IsDarkSurface(const views::View* view) {
   const ui::ColorProvider* const provider = view->GetColorProvider();
@@ -141,39 +141,15 @@ struct PillColors {
 
 PillColors GetPillColors(bool dark) {
   if (dark) {
-    return {SkColorSetARGB(0xCC, 0x17, 0x17, 0x17),
-            SkColorSetA(SK_ColorWHITE, 0x0F), SkColorSetA(SK_ColorWHITE, 0x17),
-            SkColorSetA(SK_ColorWHITE, 0x38)};
+    return {GetFloatingFill(dark), SkColorSetA(SK_ColorWHITE, 0x0F),
+            GetFloatingOutline(dark), SkColorSetA(SK_ColorWHITE, 0x38)};
   }
-  return {SkColorSetARGB(0xCC, 0xF3, 0xF3, 0xF3),
-          SkColorSetA(SK_ColorWHITE, 0x1F), SkColorSetA(SK_ColorBLACK, 0x14),
-          SkColorSetA(SK_ColorWHITE, 0xAC)};
+  return {GetFloatingFill(dark), SkColorSetA(SK_ColorWHITE, 0x1F),
+          GetFloatingOutline(dark), SkColorSetA(SK_ColorWHITE, 0xAC)};
 }
 
 gfx::ShadowValues GetPillShadows() {
-  return {
-      gfx::ShadowValue(gfx::Vector2d(0, 6), 20,
-                       SkColorSetA(SK_ColorBLACK, 0x40)),
-      gfx::ShadowValue(gfx::Vector2d(0, 1), 4,
-                       SkColorSetA(SK_ColorBLACK, 0x2E)),
-  };
-}
-
-// Dia's pop: a scale of 0 → 1.18 → 0.97 → 1, keyframed linearly.
-float PopScale(double t) {
-  constexpr double kPeakAt = 0.43;
-  constexpr double kDipAt = 0.71;
-  if (t <= kPeakAt) {
-    return gfx::Tween::FloatValueBetween(
-        gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT, t / kPeakAt), 0.0f,
-        1.18f);
-  }
-  if (t <= kDipAt) {
-    return gfx::Tween::FloatValueBetween((t - kPeakAt) / (kDipAt - kPeakAt),
-                                         1.18f, 0.97f);
-  }
-  return gfx::Tween::FloatValueBetween((t - kDipAt) / (1.0 - kDipAt), 0.97f,
-                                       1.0f);
+  return GetShadows(Elevation::kToast);
 }
 
 class ToastView;
@@ -195,6 +171,14 @@ class ToastIcon : public views::View, public gfx::AnimationDelegate {
     if (Animates()) {
       animation_.Start();
     }
+  }
+
+  void SetIcon(const gfx::VectorIcon& icon) {
+    if (&icon == &*icon_) {
+      return;
+    }
+    icon_ = raw_ref(icon);
+    SchedulePaint();
   }
 
   // views::View:
@@ -236,7 +220,7 @@ class ToastIcon : public views::View, public gfx::AnimationDelegate {
   }
 
  private:
-  const raw_ref<const gfx::VectorIcon> icon_;
+  raw_ref<const gfx::VectorIcon> icon_;
   gfx::LinearAnimation animation_{this};
 };
 
@@ -256,8 +240,7 @@ class ToastActionButton : public views::Button {
     label_->SetCanProcessEventsWithinSubtree(false);
     const gfx::FontList& font = label_->font_list();
     label_->SetFontList(
-        font.DeriveWithSizeDelta(kFontSize - font.GetFontSize())
-            .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
+        WithTextSize(font, kFontSize, gfx::Font::Weight::SEMIBOLD));
     GetViewAccessibility().SetName(text);
     views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
                                                   kButtonRadius);
@@ -306,6 +289,193 @@ class ToastActionButton : public views::Button {
 BEGIN_METADATA(ToastActionButton)
 END_METADATA
 
+// An odometer toast's text. When it changes, each digit of its number that
+// differs rolls to its new value: up when the number grows, down when it
+// shrinks, the rightmost digit first and each one to its left a little after.
+// The text is aligned to the right, so the number stays put against what
+// follows it (the "%" of a zoom level), and a digit the number loses rolls
+// away at its left.
+class OdometerText : public views::View, public gfx::AnimationDelegate {
+  METADATA_HEADER(OdometerText, views::View)
+
+ public:
+  OdometerText(const std::u16string& text, const gfx::FontList& font_list)
+      : text_(text), font_list_(font_list) {
+    SetCanProcessEventsWithinSubtree(false);
+  }
+  OdometerText(const OdometerText&) = delete;
+  OdometerText& operator=(const OdometerText&) = delete;
+  ~OdometerText() override = default;
+
+  void SetText(const std::u16string& text) {
+    if (text == text_) {
+      return;
+    }
+    old_text_ = text_;
+    text_ = text;
+    rolls_up_ = Number(text_) >= Number(old_text_);
+    if (Animates()) {
+      roll_duration_ = kRollDuration + kRollStagger * (DigitCount() - 1);
+      animation_.SetDuration(roll_duration_);
+      animation_.Start();
+    } else {
+      old_text_.clear();
+    }
+    PreferredSizeChanged();
+    SchedulePaint();
+  }
+
+  // views::View:
+  gfx::Size CalculatePreferredSize(
+      const views::SizeBounds& available_size) const override {
+    int width = gfx::GetStringWidth(text_, font_list_);
+    if (animation_.is_animating()) {
+      width = std::max(width, gfx::GetStringWidth(old_text_, font_list_));
+    }
+    return gfx::Size(width, font_list_.GetHeight());
+  }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    const SkColor color =
+        GetColorProvider()->GetColor(ui::kColorPrimaryForeground);
+    const int line_height = font_list_.GetHeight();
+    const gfx::Rect line(0, (height() - line_height) / 2, width(),
+                         line_height);
+    if (!animation_.is_animating()) {
+      DrawText(canvas, text_, width(), line, color);
+      return;
+    }
+
+    gfx::ScopedCanvas scoped(canvas);
+    canvas->ClipRect(line);
+    // The two texts laid out from the right edge, one character at a time.
+    const GlyphRun old_layout = LayOut(old_text_);
+    const GlyphRun new_layout = LayOut(text_);
+    const size_t count = std::max(old_layout.size(), new_layout.size());
+    const base::TimeDelta elapsed =
+        animation_.GetCurrentValue() * roll_duration_;
+    size_t digit = 0;
+    for (size_t k = 0; k < count; ++k) {
+      const Glyph* old_glyph = k < old_layout.size() ? &old_layout[k] : nullptr;
+      const Glyph* new_glyph = k < new_layout.size() ? &new_layout[k] : nullptr;
+      if (old_glyph && new_glyph && old_glyph->c == new_glyph->c) {
+        DrawGlyph(canvas, *new_glyph, line, 0, color);
+        if (IsDigit(new_glyph->c)) {
+          ++digit;
+        }
+        continue;
+      }
+      // This digit starts rolling after the ones to its right.
+      const double t = gfx::Tween::CalculateValue(
+          gfx::Tween::EASE_OUT,
+          std::clamp((elapsed - kRollStagger * digit) / kRollDuration, 0.0,
+                     1.0));
+      ++digit;
+      const int direction = rolls_up_ ? -1 : 1;
+      if (old_glyph) {
+        DrawGlyph(canvas, *old_glyph, line,
+                  static_cast<int>(direction * t * line_height),
+                  FadeTo(color, 1.0 - t));
+      }
+      if (new_glyph) {
+        DrawGlyph(canvas, *new_glyph, line,
+                  static_cast<int>(-direction * (1.0 - t) * line_height),
+                  FadeTo(color, t));
+      }
+    }
+  }
+
+  // gfx::AnimationDelegate:
+  void AnimationProgressed(const gfx::Animation* animation) override {
+    SchedulePaint();
+  }
+  void AnimationEnded(const gfx::Animation* animation) override {
+    old_text_.clear();
+    // The width the old text needed is given back.
+    PreferredSizeChanged();
+    SchedulePaint();
+  }
+
+ private:
+  static constexpr base::TimeDelta kRollDuration = base::Milliseconds(220);
+  static constexpr base::TimeDelta kRollStagger = base::Milliseconds(40);
+
+  struct Glyph {
+    char16_t c;
+    int x;
+  };
+  // Characters from the last to the first, each with its left edge.
+  using GlyphRun = std::vector<Glyph>;
+
+  static bool IsDigit(char16_t c) { return c >= u'0' && c <= u'9'; }
+
+  static SkColor FadeTo(SkColor color, double opacity) {
+    return SkColorSetA(color, static_cast<U8CPU>(SkColorGetA(color) * opacity +
+                                                 0.5));
+  }
+
+  // The number in `text`, from its digits, for which way to roll.
+  static int64_t Number(const std::u16string& text) {
+    int64_t value = 0;
+    for (char16_t c : text) {
+      if (IsDigit(c)) {
+        value = value * 10 + (c - u'0');
+      }
+    }
+    return value;
+  }
+
+  size_t DigitCount() const {
+    return std::max<size_t>(
+        1, std::max(std::ranges::count_if(text_, IsDigit),
+                    std::ranges::count_if(old_text_, IsDigit)));
+  }
+
+  GlyphRun LayOut(const std::u16string& text) const {
+    GlyphRun layout;
+    int right = width();
+    for (size_t i = text.size(); i > 0; --i) {
+      const std::u16string c(1, text[i - 1]);
+      right -= gfx::GetStringWidth(c, font_list_);
+      layout.push_back({text[i - 1], right});
+    }
+    return layout;
+  }
+
+  void DrawText(gfx::Canvas* canvas,
+                const std::u16string& text,
+                int right,
+                const gfx::Rect& line,
+                SkColor color) const {
+    const int text_width = gfx::GetStringWidth(text, font_list_);
+    canvas->DrawStringRect(
+        text, font_list_, color,
+        gfx::Rect(right - text_width, line.y(), text_width, line.height()));
+  }
+
+  void DrawGlyph(gfx::Canvas* canvas,
+                 const Glyph& glyph,
+                 const gfx::Rect& line,
+                 int dy,
+                 SkColor color) const {
+    const std::u16string c(1, glyph.c);
+    const int glyph_width = gfx::GetStringWidth(c, font_list_);
+    canvas->DrawStringRect(
+        c, font_list_, color,
+        gfx::Rect(glyph.x, line.y() + dy, glyph_width, line.height()));
+  }
+
+  std::u16string text_;
+  std::u16string old_text_;
+  const gfx::FontList font_list_;
+  bool rolls_up_ = true;
+  base::TimeDelta roll_duration_;
+  gfx::LinearAnimation animation_{this};
+};
+
+BEGIN_METADATA(OdometerText)
+END_METADATA
+
 // The pill itself: on a layer of its own, so the page behind it can be
 // blurred and its corners clipped.
 class ToastPill : public views::View {
@@ -323,6 +493,17 @@ class ToastPill : public views::View {
     }
   }
 
+  // An odometer toast's update: rolls the number, and swaps the icon without
+  // popping it in again.
+  void UpdateOdometer(const ToastSpec& spec) {
+    if (odometer_) {
+      odometer_->SetText(spec.text);
+    }
+    if (icon_ && spec.icon) {
+      icon_->SetIcon(*spec.icon);
+    }
+  }
+
   // views::View:
   gfx::Size CalculatePreferredSize(
       const views::SizeBounds& available_size) const override {
@@ -332,7 +513,7 @@ class ToastPill : public views::View {
     } else {
       width += kTrailingPadding - kLeadingPadding;
     }
-    width += label_->GetPreferredSize().width();
+    width += text_view()->GetPreferredSize().width();
     if (button_) {
       width += kButtonGap + button_->GetPreferredSize().width() +
                kButtonEndPadding;
@@ -360,7 +541,12 @@ class ToastPill : public views::View {
     } else {
       end -= kTrailingPadding;
     }
-    label_->SetBounds(x, 0, std::max(0, end - x), bounds.height());
+    text_view()->SetBounds(x, 0, std::max(0, end - x), bounds.height());
+  }
+
+  void ChildPreferredSizeChanged(views::View* child) override {
+    // The odometer widens or narrows as its number changes.
+    PreferredSizeChanged();
   }
 
   void OnPaint(gfx::Canvas* canvas) override {
@@ -411,9 +597,16 @@ class ToastPill : public views::View {
   }
 
  private:
+  views::View* text_view() const {
+    return odometer_ ? static_cast<views::View*>(odometer_.get())
+                     : static_cast<views::View*>(label_.get());
+  }
+
   const raw_ptr<ToastView> toast_;
   raw_ptr<ToastIcon> icon_ = nullptr;
+  // The text: a label, or for an odometer toast, its rolling text.
   raw_ptr<views::Label> label_ = nullptr;
+  raw_ptr<OdometerText> odometer_ = nullptr;
   raw_ptr<ToastActionButton> button_ = nullptr;
 };
 
@@ -438,7 +631,9 @@ class ToastView : public views::View,
     layer()->SetFillsBoundsOpaquely(false);
     SetEventTargeter(std::make_unique<views::ViewTargeter>(this));
 
-    has_action_ = !spec.action_label.empty() && !spec.action.is_null();
+    odometer_ = spec.odometer;
+    has_action_ = !odometer_ && !spec.action_label.empty() &&
+                  !spec.action.is_null();
     text_ = spec.text;
     pill_ = AddChildView(std::make_unique<ToastPill>(this, spec, has_action_));
     if (has_action_) {
@@ -468,6 +663,22 @@ class ToastView : public views::View,
     pill_->StartIcon();
     pill_->GetViewAccessibility().AnnouncePolitely(text_);
     StartTimer(has_action_ ? kDwellWithAction : kDwell);
+  }
+
+  // Whether `spec` updates this toast in place instead of replacing it.
+  bool CanUpdate(const ToastSpec& spec) const {
+    return odometer_ && spec.odometer && !closing_;
+  }
+
+  // Rolls the number to `spec`'s and keeps the pill up a while longer.
+  void Update(const ToastSpec& spec) {
+    text_ = spec.text;
+    pill_->UpdateOdometer(spec);
+    UpdateBounds();
+    pill_->GetViewAccessibility().AnnouncePolitely(text_);
+    if (!pill_->IsMouseHovered()) {
+      StartTimer(kDwell);
+    }
   }
 
   // Takes the pill away at once, as when another toast replaces it.
@@ -540,6 +751,11 @@ class ToastView : public views::View,
     flags.setColor(SK_ColorBLACK);
     flags.setLooper(gfx::CreateShadowDrawLooper(GetPillShadows()));
     canvas->DrawRoundRect(gfx::RectF(pill), kPillRadius, flags);
+  }
+
+  void ChildPreferredSizeChanged(views::View* child) override {
+    // An odometer's pill narrows once its old number has rolled away.
+    UpdateBounds();
   }
 
   // views::ViewTargeterDelegate:
@@ -621,6 +837,7 @@ class ToastView : public views::View,
   raw_ptr<views::View> contents_;
   raw_ptr<ToastPill> pill_ = nullptr;
   std::u16string text_;
+  bool odometer_ = false;
   bool has_action_ = false;
   base::OnceClosure action_;
   bool closing_ = false;
@@ -646,16 +863,22 @@ ToastPill::ToastPill(ToastView* toast, const ToastSpec& spec, bool has_action)
   if (spec.icon) {
     icon_ = AddChildView(std::make_unique<ToastIcon>(*spec.icon));
   }
-  label_ = AddChildView(std::make_unique<views::Label>(spec.text));
-  label_->SetAutoColorReadabilityEnabled(false);
-  // The pill's layer isn't opaque.
-  label_->SetSubpixelRenderingEnabled(false);
-  label_->SetElideBehavior(gfx::ELIDE_TAIL);
-  label_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  label_->SetEnabledColor(ui::kColorPrimaryForeground);
-  label_->SetCanProcessEventsWithinSubtree(false);
-  const gfx::FontList& font = label_->font_list();
-  label_->SetFontList(font.DeriveWithSizeDelta(kFontSize - font.GetFontSize()));
+  if (spec.odometer) {
+    odometer_ = AddChildView(std::make_unique<OdometerText>(
+        spec.text,
+        WithTextSize(views::Label::GetDefaultFontList(), kFontSize)));
+  } else {
+    label_ = AddChildView(std::make_unique<views::Label>(spec.text));
+    label_->SetAutoColorReadabilityEnabled(false);
+    // The pill's layer isn't opaque.
+    label_->SetSubpixelRenderingEnabled(false);
+    label_->SetElideBehavior(gfx::ELIDE_TAIL);
+    label_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    label_->SetEnabledColor(ui::kColorPrimaryForeground);
+    label_->SetCanProcessEventsWithinSubtree(false);
+    const gfx::FontList& font = label_->font_list();
+    label_->SetFontList(WithTextSize(font, kFontSize));
+  }
 
   if (has_action) {
     button_ = AddChildView(std::make_unique<ToastActionButton>(
@@ -678,7 +901,8 @@ void ShowToast(BrowserWindowInterface* browser, ToastSpec spec) {
   if (!browser) {
     return;
   }
-  const bool has_action = !spec.action_label.empty() && !spec.action.is_null();
+  const bool has_action = !spec.odometer && !spec.action_label.empty() &&
+                          !spec.action.is_null();
   if (!has_action) {
     Profile* const profile = browser->GetProfile();
     if (!profile || !profile->GetPrefs()->GetBoolean(prefs::kToastsEnabled)) {
@@ -697,7 +921,15 @@ void ShowToast(BrowserWindowInterface* browser, ToastSpec spec) {
   if (contents && contents->GetWidget() != browser_view->GetWidget()) {
     contents = nullptr;
   }
-  // One toast at a time: a new one replaces the one showing.
+  // One toast at a time: a new one replaces the one showing, or updates an
+  // odometer toast.
+  for (views::View* child : browser_view->children()) {
+    if (ToastView* const toast = views::AsViewClass<ToastView>(child);
+        toast && toast->CanUpdate(spec)) {
+      toast->Update(spec);
+      return;
+    }
+  }
   for (views::View* child : browser_view->children()) {
     if (ToastView* const toast = views::AsViewClass<ToastView>(child)) {
       toast->CloseNow();
